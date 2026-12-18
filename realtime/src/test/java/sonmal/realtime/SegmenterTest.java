@@ -76,6 +76,26 @@ class SegmenterTest {
     }
 
     @Test
+    void handsDownBetweenWordsSplitsThem() {
+        moving(20);
+        absent(600); // 문장 끝(1초)보다 짧게 손을 내림
+        assertEquals(1, wordsSeen.size()); // 300ms 에서 앞 단어가 닫힌다
+        assertEquals(1000 + 19 * DT, wordsSeen.get(0).endMs()); // 손을 내리기 직전 프레임
+        moving(20);
+        absent(1100);
+        assertEquals(2, result.size());
+    }
+
+    @Test
+    void trackingBlipShorterThanWordGapKeepsOneWord() {
+        moving(20);
+        absent(200);
+        moving(20);
+        absent(1100);
+        assertEquals(1, result.size());
+    }
+
+    @Test
     void ninthWordIsNotReachedBecauseEighthEndsSentence() {
         for (int w = 0; w < 9 && result == null; w++) {
             moving(12);

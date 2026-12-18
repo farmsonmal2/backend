@@ -66,6 +66,8 @@ final class Segmenter {
                 restTs = f.ts();
                 beforeRestTs = beforeTs;
             }
+            // 단어 사이에 손을 잠깐 내려도 단어를 닫는다 (안 그러면 앞뒤 단어가 한 구간이 된다). 300ms 미만 추적 끊김은 그대로 둔다
+            if (inWord && f.ts() - restTs >= WORD_GAP_MS) close(restIdx - 1, beforeRestTs);
             if (f.ts() - restTs >= SENTENCE_GAP_MS) {
                 if (inWord) close(restIdx - 1, beforeRestTs);
                 if (active()) endSentence();
