@@ -60,7 +60,32 @@
             ],
             "additionalProperties": false
           }
+        },
+        "mood": {
+          "description": "선택: 표정으로 판단한 문장 유형 (contracts/expr-mood.md 2.1). 평서(statement)면 키 없음",
+          "type": "string",
+          "enum": [
+            "question",
+            "negation",
+            "negQuestion"
+          ]
+        },
+        "moodConf": {
+          "description": "선택: mood 판단 확신도. mood와 항상 같이 옴",
+          "type": "string",
+          "enum": [
+            "high",
+            "low"
+          ]
         }
+      },
+      "dependentRequired": {
+        "mood": [
+          "moodConf"
+        ],
+        "moodConf": [
+          "mood"
+        ]
       },
       "required": [
         "captionId",

@@ -38,6 +38,9 @@ const mustFail = {
   'lh length 62': mutate('kp.frame', m => { m.payload.lh.pop(); }),
   'missing sessionId': mutate('recog.state', m => { delete m.sessionId; }),
   'null instead of omitted key': mutate('caption.show.verifying', m => { m.payload.text = null; }),
+  'mood statement instead of omitted': mutate('caption.show.question', m => { m.payload.mood = 'statement'; }),
+  'mood without moodConf': mutate('caption.show.question', m => { delete m.payload.moodConf; }),
+  'moodConf without mood': mutate('caption.show.delivered', m => { m.payload.moodConf = 'low'; }),
 };
 for (const [name, msg] of Object.entries(mustFail)) if (validator(msg)(msg)) report(`should reject: ${name}`);
 

@@ -146,6 +146,7 @@ headPitch_raw = (p38.Y − eyeMid.Y) / IOD
 
 - LLM `gloss_to_korean` 요청: `"mood": "question"` (항상 포함, 기본 `statement`).
 - 문장 결과 메시지 payload: `"mood"`, `"moodConf"` **선택 필드**, `statement`이면 생략.
+  → 확정(유현): `caption.show` payload. 둘은 항상 같이 옴. 스키마·예시 `contracts/examples/caption.show.question.json`.
 
 ---
 

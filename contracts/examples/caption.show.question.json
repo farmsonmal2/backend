@@ -1,0 +1,22 @@
+{
+  "type": "caption.show",
+  "v": 1,
+  "seq": 58,
+  "ts": 1765950072300,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-004",
+    "turnId": "T-0007-004",
+    "direction": "deaf_to_officer",
+    "glosses": [
+      "장애인연금",
+      "신청",
+      "안"
+    ],
+    "status": "delivered",
+    "text": "장애인연금 신청 안 하셨어요?",
+    "speak": true,
+    "mood": "negQuestion",
+    "moodConf": "high"
+  }
+}
