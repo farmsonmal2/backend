@@ -10,6 +10,39 @@ servers:
   - url: https://{host}
 
 paths:
+  /api/sessions/{sessionId}/journal:
+    get:
+      summary: 5.2 상담일지 초안 (공무원 웹). journal.ready 를 받은 뒤 부른다
+      description: officer 토큰이고 토큰의 창구가 상담 창구와 같을 때만 열린다.
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: sessionId, in: path, required: true, schema: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' } }
+      responses:
+        '200':
+          description: 상담일지
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Journal' }
+              example:
+                journalId: J-0007
+                sessionId: S-20261217-0007
+                counterId: CC-003
+                skillId: welfare-center
+                startedAt: '2026-12-17T14:00:40+09:00'
+                endedAt: '2026-12-17T14:10:20+09:00'
+                summary: 농인 민원인이 장애인연금 신청을 문의함. 필요 서류로 신분증과 통장 사본을 안내함.
+                intent: { code: apply_disability_pension, label: 장애인연금 신청 }
+                docs:
+                  - { name: 신분증, source: skill_doc, sourceRef: 'docs/disability-pension.md#구비서류' }
+                turns:
+                  - { turnId: T-0007-003, speaker: deaf, text: 장애인연금을 신청하려고 왔어요., status: delivered, at: '2026-12-17T14:01:06+09:00' }
+                  - { turnId: T-0007-005, speaker: officer, text: 신분증과 통장 사본을 가지고 오셨나요?, at: '2026-12-17T14:01:45+09:00' }
+                confirmations: [{ confirmId: CF-0007-001, outcome: confirmed, glosses: [장애인연금] }]
+                needsReview: false
+                aiGenerated: true
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { description: SESSION_NOT_FOUND 또는 JOURNAL_NOT_READY, content: { application/json: { schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' } } } }
   /api/admin/patches/{patchId}:
     get:
       summary: 12.6 패치 내용과 Eval 결과 (관리 웹 개선 제안 승인 화면)
@@ -42,6 +75,7 @@ paths:
 
 components:
   securitySchemes:
+    deviceToken: { type: apiKey, in: header, name: X-Device-Token }
     adminJwt: { type: http, scheme: bearer, bearerFormat: JWT }
 
   responses:
@@ -52,6 +86,42 @@ components:
           schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' }
 
   schemas:
+    Journal:
+      type: object
+      additionalProperties: false
+      required: [journalId, sessionId, counterId, skillId, startedAt, endedAt, summary, docs, turns, confirmations, needsReview, aiGenerated]
+      properties:
+        journalId: { $ref: '../contracts/ws/common.schema.json#/$defs/JournalId' }
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        counterId: { type: string }
+        skillId: { type: string }
+        startedAt: { type: string, format: date-time }
+        endedAt: { type: string, format: date-time }
+        summary: { type: string, description: 2~3문장 (가린 뒤) }
+        intent: { type: object, required: [code, label], properties: { code: { type: string }, label: { type: string } }, description: 선택. 주된 상담 의도 }
+        docs: { type: array, items: { $ref: '../contracts/ws/common.schema.json#/$defs/DocCard' } }
+        turns:
+          type: array
+          items:
+            type: object
+            required: [turnId, speaker, text, at]
+            properties:
+              turnId: { $ref: '../contracts/ws/common.schema.json#/$defs/TurnId' }
+              speaker: { $ref: '../contracts/ws/common.schema.json#/$defs/Speaker' }
+              text: { type: string }
+              status: { enum: [delivered, fallback], description: deaf 일 때만 }
+              at: { type: string, format: date-time }
+        confirmations:
+          type: array
+          items:
+            type: object
+            required: [confirmId, outcome, glosses]
+            properties:
+              confirmId: { type: string }
+              outcome: { $ref: '../contracts/ws/common.schema.json#/$defs/ConfirmOutcome' }
+              glosses: { type: array, items: { type: string }, description: 고른 단어. confirmed 가 아니면 빈 배열 }
+        needsReview: { type: boolean, description: 검수가 필요한 되묻기가 하나라도 있는지 }
+        aiGenerated: { const: true }
     Patch:
       type: object
       additionalProperties: false
