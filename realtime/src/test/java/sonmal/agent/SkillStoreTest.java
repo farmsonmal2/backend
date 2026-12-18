@@ -16,17 +16,19 @@ import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import sonmal.agent.docs.DocIndex;
 import sonmal.agent.skill.SkillStore;
 import sonmal.realtime.RealtimeApplication;
 
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({TestDb.class, SkillStore.class, AgentService.class})
+@Import({TestDb.class, DocIndex.class, SkillStore.class, AgentService.class})
 @ContextConfiguration(classes = RealtimeApplication.class)
 class SkillStoreTest {
     @Autowired JdbcClient db;
     @Autowired SkillStore store;
     @Autowired AgentService agent;
+    @Autowired DocIndex docs;
 
     @Test
     void foldersAreRegisteredAndFirstVersionDeployed() {
@@ -74,7 +76,7 @@ class SkillStoreTest {
         Path dir = tmp.resolve("welfare-center");
         sonmal.agent.skill.SkillFolderTest.copy(Path.of("../skills/welfare-center"), dir);
         Files.writeString(dir.resolve("SKILL.md"), Files.readString(dir.resolve("SKILL.md")).replace("tauLow: 0.70", "tauLow: 0.50"));
-        new SkillStore(db, tmp.toString()).run(null);
+        new SkillStore(db, docs, tmp.toString()).run(null);
         assertEquals(0.70, store.deployed("welfare-center").orElseThrow().at("/thresholds/tauLow").asDouble());
     }
 }

@@ -12,3 +12,6 @@ data/recordings/*.kp.json
 *.npy
 models/**/model.pt
 dist-dev/
+
+# 에이전트 임베딩 모델 (scripts/fetch-embedding.sh 로 받음)
+models/embedding/

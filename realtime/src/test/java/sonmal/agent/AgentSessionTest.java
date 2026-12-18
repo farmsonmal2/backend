@@ -15,12 +15,13 @@ import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
+import sonmal.agent.docs.DocIndex;
 import sonmal.agent.skill.SkillStore;
 import sonmal.realtime.RealtimeApplication;
 
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Import({TestDb.class, SkillStore.class, AgentService.class})
+@Import({TestDb.class, DocIndex.class, SkillStore.class, AgentService.class})
 @ContextConfiguration(classes = RealtimeApplication.class)
 class AgentSessionTest {
     static final ObjectMapper JSON = new ObjectMapper();
