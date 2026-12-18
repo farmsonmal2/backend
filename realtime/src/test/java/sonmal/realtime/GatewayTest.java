@@ -1,10 +1,12 @@
 package sonmal.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -13,9 +15,12 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
@@ -23,10 +28,28 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 
-@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT,
-        properties = "sonmal.device-tokens=officer:CC-003:tok-o,tablet:CC-003:tok-t")
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 class GatewayTest {
     static final ObjectMapper JSON = new ObjectMapper();
+    static final MockAgent agent = startAgent();
+
+    static MockAgent startAgent() {
+        try { return new MockAgent(0, "test-key"); } catch (IOException e) { throw new IllegalStateException(e); }
+    }
+
+    @DynamicPropertySource
+    static void props(DynamicPropertyRegistry r) {
+        var tokens = new StringBuilder();
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-404"})
+            tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
+        r.add("sonmal.device-tokens", tokens::toString);
+        r.add("sonmal.agent-url", () -> "http://localhost:" + agent.port());
+        r.add("sonmal.internal-key", () -> "test-key");
+    }
+
+    @AfterAll
+    static void stopAgent() { agent.stop(); }
+
     @LocalServerPort int port;
 
     static class Client extends TextWebSocketHandler {
@@ -37,39 +60,62 @@ class GatewayTest {
         @Override protected void handleTextMessage(WebSocketSession s, TextMessage m) throws Exception { in.add(JSON.readTree(m.getPayload())); }
         @Override public void afterConnectionClosed(WebSocketSession s, CloseStatus st) { closed.complete(st); }
         JsonNode next() throws Exception { return in.poll(5, TimeUnit.SECONDS); }
+
+        /** 원하는 type 이 올 때까지 읽는다. 5초 안에 안 오면 실패. */
+        JsonNode until(String type) throws Exception {
+            for (JsonNode n; (n = next()) != null; ) if (n.get("type").asText().equals(type)) return n;
+            throw new AssertionError("no " + type + " received");
+        }
+
+        void send(String type, String sessionId, String payload) throws IOException {
+            ws.sendMessage(new TextMessage("{\"type\":\"%s\",\"v\":1,\"seq\":1,\"ts\":1,%s\"payload\":%s}"
+                    .formatted(type, sessionId == null ? "" : "\"sessionId\":\"" + sessionId + "\",", payload)));
+        }
     }
 
-    Client connect(String query) throws Exception {
+    Client connect(String role, String counter, String token) throws Exception {
         var c = new Client();
-        c.ws = new StandardWebSocketClient().execute(c, new WebSocketHttpHeaders(), URI.create("ws://localhost:" + port + "/ws?" + query)).get(5, TimeUnit.SECONDS);
+        var uri = URI.create("ws://localhost:" + port + "/ws?role=" + role + "&counter=" + counter + "&token=" + token);
+        c.ws = new StandardWebSocketClient().execute(c, new WebSocketHttpHeaders(), uri).get(5, TimeUnit.SECONDS);
         return c;
     }
 
+    Client officer(String counter) throws Exception { return connect("officer", counter, "tok-o"); }
+    Client tablet(String counter) throws Exception { return connect("tablet", counter, "tok-t"); }
+
     static Set<String> keys(JsonNode n) { var s = new HashSet<String>(); n.fieldNames().forEachRemaining(s::add); return s; }
 
+    static JsonNode example(String name) throws IOException { return JSON.readTree(Files.readString(Path.of("../contracts/examples/" + name + ".json"))); }
+
     @Test
-    void helloMatchesContractExample() throws Exception {
-        var c = connect("role=officer&counter=CC-003&token=tok-o");
+    void helloMatchesContractExampleAndUsesAgentData() throws Exception {
+        var c = officer("CC-003");
         JsonNode hello = c.next();
-        JsonNode example = JSON.readTree(Files.readString(Path.of("../contracts/examples/hello.json")));
-        assertEquals(keys(example), keys(hello));
-        assertEquals(keys(example.get("payload")), keys(hello.get("payload")));
-        assertEquals(keys(example.at("/payload/config")), keys(hello.at("/payload/config")));
+        JsonNode ex = example("hello");
+        assertEquals(keys(ex), keys(hello));
+        assertEquals(keys(ex.get("payload")), keys(hello.get("payload")));
+        assertEquals(keys(ex.at("/payload/config")), keys(hello.at("/payload/config")));
         assertEquals(1, hello.get("seq").asInt());
+        assertEquals("테스트 창구 CC-003", hello.at("/payload/counter/name").asText());
+        assertEquals("1.0.0", hello.at("/payload/skill/version").asText());
         c.ws.close();
     }
 
     @Test
+    void unknownCounterIsClosedWith4004() throws Exception {
+        assertEquals(4004, officer("CC-404").closed.get(5, TimeUnit.SECONDS).getCode());
+    }
+
+    @Test
     void badTokenIsClosedWith4001() throws Exception {
-        var c = connect("role=officer&counter=CC-003&token=wrong");
-        assertEquals(4001, c.closed.get(5, TimeUnit.SECONDS).getCode());
+        assertEquals(4001, connect("officer", "CC-003", "wrong").closed.get(5, TimeUnit.SECONDS).getCode());
     }
 
     @Test
     void secondConnectionReplacesFirst() throws Exception {
-        var first = connect("role=tablet&counter=CC-003&token=tok-t");
+        var first = tablet("CC-003");
         first.next(); // hello
-        var second = connect("role=tablet&counter=CC-003&token=tok-t");
+        var second = tablet("CC-003");
         assertEquals(4009, first.closed.get(5, TimeUnit.SECONDS).getCode());
         assertEquals("hello", second.next().get("type").asText());
         second.ws.close();
@@ -77,10 +123,10 @@ class GatewayTest {
 
     @Test
     void peerStatusReachesOfficerWhenTabletJoinsAndLeaves() throws Exception {
-        var officer = connect("role=officer&counter=CC-003&token=tok-o");
+        var officer = officer("CC-003");
         officer.next(); // hello
         officer.next(); // peer.status (자기 자신)
-        var tablet = connect("role=tablet&counter=CC-003&token=tok-t");
+        var tablet = tablet("CC-003");
         JsonNode joined = officer.next();
         assertEquals("peer.status", joined.get("type").asText());
         assertTrue(joined.at("/payload/tablet").asBoolean());
@@ -94,16 +140,91 @@ class GatewayTest {
 
     @Test
     void pingGetsPongAndGarbageGetsError() throws Exception {
-        var c = connect("role=officer&counter=CC-003&token=tok-o");
+        var c = officer("CC-003");
         c.next(); c.next();
-        c.ws.sendMessage(new TextMessage("{\"type\":\"ping\",\"v\":1,\"seq\":1,\"ts\":1,\"payload\":{}}"));
+        c.send("ping", null, "{}");
         assertEquals("pong", c.next().get("type").asText());
         c.ws.sendMessage(new TextMessage("not json"));
         assertEquals("BAD_MESSAGE", c.next().at("/payload/code").asText());
-        c.ws.sendMessage(new TextMessage("{\"type\":\"nope.x\",\"v\":1,\"seq\":9,\"ts\":1,\"payload\":{}}"));
+        c.send("nope.x", null, "{}");
         JsonNode err = c.next();
         assertEquals("BAD_EVENT_TYPE", err.at("/payload/code").asText());
-        assertEquals(9, err.at("/payload/refSeq").asInt());
+        assertEquals(1, err.at("/payload/refSeq").asInt());
         c.ws.close();
+    }
+
+    @Test
+    void sessionStartAndEndFlow() throws Exception {
+        var o = officer("CC-101");
+        var t = tablet("CC-101");
+        t.until("hello");
+
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        JsonNode started = o.until("session.started");
+        assertEquals("session.started", t.until("session.started").get("type").asText());
+        String sid = started.get("sessionId").asText();
+        assertTrue(sid.matches("S-\\d{8}-\\d{4,}"), sid);
+        assertEquals(sid, started.at("/payload/sessionId").asText());
+        JsonNode ex = example("session.started");
+        assertEquals(keys(ex), keys(started));
+        assertEquals(keys(ex.get("payload")), keys(started.get("payload")));
+        assertEquals(keys(ex.at("/payload/skill")), keys(started.at("/payload/skill")));
+        assertTrue(agent.calls.stream().anyMatch(s -> s.startsWith("POST /internal/sessions ") && s.contains(sid) && s.contains("+09:00")));
+
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        assertEquals("BAD_REQUEST", o.until("error").at("/payload/code").asText());
+
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        JsonNode ended = o.until("session.ended");
+        assertEquals("session.ended", t.until("session.ended").get("type").asText());
+        assertEquals(keys(example("session.ended").get("payload")), keys(ended.get("payload")));
+        assertEquals(0, ended.at("/payload/turns").asInt());
+        assertTrue(agent.calls.stream().anyMatch(s -> s.startsWith("POST /internal/sessions/" + sid + "/end ")));
+
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        assertEquals("SESSION_NOT_ACTIVE", o.until("error").at("/payload/code").asText());
+        o.ws.close();
+        t.ws.close();
+    }
+
+    @Test
+    void sessionStartNeedsTabletAndOfficer() throws Exception {
+        var o = officer("CC-102");
+        o.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        JsonNode offline = o.until("error");
+        assertEquals("PEER_OFFLINE", offline.at("/payload/code").asText());
+        assertTrue(offline.at("/payload/retryable").asBoolean());
+        assertEquals(1, offline.at("/payload/refSeq").asInt());
+
+        var t = tablet("CC-102");
+        t.until("hello");
+        t.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        assertEquals("FORBIDDEN", t.until("error").at("/payload/code").asText());
+        o.ws.close();
+        t.ws.close();
+    }
+
+    @Test
+    void agentFailureLeavesNoSessionAndCanRetry() throws Exception {
+        var o = officer("CC-103");
+        var t = tablet("CC-103");
+        t.until("hello");
+        agent.failSessions = true;
+        try {
+            o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+            JsonNode err = o.until("error");
+            assertEquals("AGENT_UNAVAILABLE", err.at("/payload/code").asText());
+            assertTrue(err.at("/payload/retryable").asBoolean());
+        } finally {
+            agent.failSessions = false;
+        }
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        JsonNode started = o.until("session.started");
+        assertNotNull(started.get("sessionId"));
+        o.send("session.end", started.get("sessionId").asText(), "{\"reason\":\"abort\"}");
+        o.until("session.ended");
+        o.ws.close();
+        t.ws.close();
     }
 }
