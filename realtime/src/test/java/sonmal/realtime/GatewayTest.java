@@ -1,6 +1,11 @@
 package sonmal.realtime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doThrow;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -15,42 +20,48 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
+import sonmal.agent.AgentException;
+import sonmal.agent.AgentService;
+import sonmal.agent.RealtimePort;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(sonmal.agent.TestDb.class) // 에이전트 DB (Docker 필요)
 class GatewayTest {
     static final ObjectMapper JSON = new ObjectMapper();
-    static final MockAgent agent = startAgent();
-
-    static MockAgent startAgent() {
-        try { return new MockAgent(0, "test-key"); } catch (IOException e) { throw new IllegalStateException(e); }
-    }
-
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
         for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-404"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
-        r.add("sonmal.agent-url", () -> "http://localhost:" + agent.port());
-        r.add("sonmal.internal-key", () -> "test-key");
     }
 
-    @AfterAll
-    static void stopAgent() { agent.stop(); }
+    @MockitoSpyBean AgentService agent; // 실제 에이전트. 실패 시험에서만 한 번 예외를 낸다
+    @Autowired RealtimePort realtime;
+    @Autowired JdbcClient db;
+
+    /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
+    @BeforeEach
+    void counters() {
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103"})
+            db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
+    }
 
     @LocalServerPort int port;
 
@@ -98,7 +109,8 @@ class GatewayTest {
         assertEquals(keys(ex.get("payload")), keys(hello.get("payload")));
         assertEquals(keys(ex.at("/payload/config")), keys(hello.at("/payload/config")));
         assertEquals(1, hello.get("seq").asInt());
-        assertEquals("테스트 창구 CC-003", hello.at("/payload/counter/name").asText());
+        assertEquals("○○동 주민센터 3번 창구", hello.at("/payload/counter/name").asText());
+        assertEquals("주민센터 복지 상담", hello.at("/payload/skill/name").asText());
         assertEquals("1.0.0", hello.at("/payload/skill/version").asText());
         c.ws.close();
     }
@@ -171,7 +183,7 @@ class GatewayTest {
         assertEquals(keys(ex), keys(started));
         assertEquals(keys(ex.get("payload")), keys(started.get("payload")));
         assertEquals(keys(ex.at("/payload/skill")), keys(started.at("/payload/skill")));
-        assertTrue(agent.calls.stream().anyMatch(s -> s.startsWith("POST /internal/sessions ") && s.contains(sid) && s.contains("+09:00")));
+        assertEquals("CC-101", db.sql("SELECT counter_id FROM session WHERE session_id = ?").param(sid).query(String.class).single());
 
         o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
         assertEquals("BAD_REQUEST", o.until("error").at("/payload/code").asText());
@@ -181,7 +193,7 @@ class GatewayTest {
         assertEquals("session.ended", t.until("session.ended").get("type").asText());
         assertEquals(keys(example("session.ended").get("payload")), keys(ended.get("payload")));
         assertEquals(0, ended.at("/payload/turns").asInt());
-        assertTrue(agent.calls.stream().anyMatch(s -> s.startsWith("POST /internal/sessions/" + sid + "/end ")));
+        assertEquals("done", db.sql("SELECT end_reason FROM session WHERE session_id = ?").param(sid).query(String.class).single());
 
         o.send("session.end", sid, "{\"reason\":\"done\"}");
         assertEquals("SESSION_NOT_ACTIVE", o.until("error").at("/payload/code").asText());
@@ -212,20 +224,43 @@ class GatewayTest {
         var o = officer("CC-103");
         var t = tablet("CC-103");
         t.until("hello");
-        agent.failSessions = true;
-        try {
-            o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
-            JsonNode err = o.until("error");
-            assertEquals("AGENT_UNAVAILABLE", err.at("/payload/code").asText());
-            assertTrue(err.at("/payload/retryable").asBoolean());
-        } finally {
-            agent.failSessions = false;
-        }
+        doThrow(new IllegalStateException("db down")).doCallRealMethod().when(agent).startSession(any());
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        JsonNode err = o.until("error");
+        assertEquals("AGENT_UNAVAILABLE", err.at("/payload/code").asText());
+        assertTrue(err.at("/payload/retryable").asBoolean());
         o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
         JsonNode started = o.until("session.started");
         assertNotNull(started.get("sessionId"));
         o.send("session.end", started.get("sessionId").asText(), "{\"reason\":\"abort\"}");
         o.until("session.ended");
+        o.ws.close();
+        t.ws.close();
+    }
+
+    @Test
+    void agentPushReachesTargetAndJournalAfterEnd() throws Exception {
+        var o = officer("CC-102");
+        var t = tablet("CC-102");
+        t.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+        t.until("session.started");
+
+        JsonNode cards = example("doc.cards").get("payload");
+        assertTrue(realtime.push(sid, "officer", "doc.cards", cards));
+        JsonNode got = o.until("doc.cards");
+        assertEquals(sid, got.get("sessionId").asText());
+        assertEquals(cards, got.get("payload"));
+        assertEquals("BAD_EVENT_TYPE", assertThrows(AgentException.class, () -> realtime.push(sid, "officer", "caption.show", cards)).code());
+
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        o.until("session.ended");
+        assertFalse(realtime.push(sid, "officer", "doc.cards", cards), "끝난 세션에는 doc.cards 안 보냄 (4.9)");
+        JsonNode journal = example("journal.ready").get("payload");
+        assertTrue(realtime.push(sid, "officer", "journal.ready", journal));
+        assertEquals("journal.ready", o.until("journal.ready").get("type").asText());
+        assertFalse(realtime.push("S-20000101-0001", "officer", "journal.ready", journal));
         o.ws.close();
         t.ws.close();
     }

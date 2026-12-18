@@ -27,8 +27,10 @@ import org.springframework.web.socket.WebSocketSession;
 import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorator;
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
+import sonmal.agent.AgentException;
+import sonmal.agent.AgentService;
 
-/** /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end (명세서 2~3장). 인식·되묻기 이벤트는 아직 없다. */
+/** /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end (명세서 2~3장), 에이전트 push 중계 (4.9). 인식·되묻기 이벤트는 아직 없다. */
 @Component
 public class GatewayHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(GatewayHandler.class);
@@ -44,14 +46,19 @@ public class GatewayHandler extends TextWebSocketHandler {
 
     private record Session(String id, long startedAt, AtomicInteger turns) {}
 
-    private final AgentClient agent;
+    private static final long ENDED_KEEP_MS = 30 * 60_000; // 4.9 끝난 세션 창구 정보를 30분 둔다
+
+    private record Ended(String counter, long endedAt) {}
+
+    private final AgentService agent;
     private final Map<String, String> tokens = new HashMap<>(); // "role:counter" -> token
     private final Map<String, Conn> conns = new ConcurrentHashMap<>(); // "role:counter" -> 현재 연결
     private final Map<String, Session> sessions = new ConcurrentHashMap<>(); // counter -> 진행 중인 상담
+    private final Map<String, Ended> ended = new ConcurrentHashMap<>(); // sessionId -> 끝난 상담 (journal.ready 용)
     private String lastDay = "";
     private long lastNo;
 
-    GatewayHandler(AgentClient agent, @Value("${sonmal.device-tokens}") String deviceTokens) {
+    GatewayHandler(AgentService agent, @Value("${sonmal.device-tokens}") String deviceTokens) {
         this.agent = agent;
         for (String e : deviceTokens.split(",")) {
             String[] p = e.trim().split(":", 3);
@@ -75,12 +82,13 @@ public class GatewayHandler extends TextWebSocketHandler {
         JsonNode counterInfo;
         ObjectNode skill;
         try {
-            counterInfo = agent.get("/internal/counters/" + counter);
-            skill = agent.skill(counterInfo.path("skillId").asText());
-        } catch (AgentClient.NotFound e) {
-            raw.close(COUNTER_NOT_FOUND);
-            return;
-        } catch (IOException e) {
+            counterInfo = agent.counter(counter);
+            skill = agent.skillInfo(counterInfo.path("skillId").asText());
+        } catch (RuntimeException e) {
+            if (e instanceof AgentException a && a.code().equals("COUNTER_NOT_FOUND")) {
+                raw.close(COUNTER_NOT_FOUND);
+                return;
+            }
             log.warn("agent lookup failed for {}: {}", counter, e.toString());
             error(new Conn(role, counter, null, ws, new AtomicLong()), "AGENT_UNAVAILABLE", "에이전트 서버에 연결하지 못했어요.", true, null);
             raw.close(TRY_AGAIN_LATER);
@@ -152,13 +160,13 @@ public class GatewayHandler extends TextWebSocketHandler {
             var body = JSON.createObjectNode().put("sessionId", s.id).put("counterId", c.counter)
                     .put("skillId", c.skill.get("skillId").asText()).put("deviceType", deviceType)
                     .put("startedAt", iso(s.startedAt));
-            JsonNode skill = agent.post("/internal/sessions", body).path("skill");
-            if (!skill.isObject()) throw new IOException("agent reply has no skill");
+            JsonNode skill = agent.startSession(body).path("skill");
+            if (!skill.isObject()) throw new IllegalStateException("agent reply has no skill");
             var p = JSON.createObjectNode().put("sessionId", s.id).put("counterId", c.counter);
             p.set("skill", skill);
             p.put("startedAt", s.startedAt);
             both(c.counter, "session.started", s.id, p);
-        } catch (IOException e) {
+        } catch (RuntimeException e) {
             sessions.remove(c.counter, s); // 실패한 id 는 버린다 (명세서 4.4)
             log.warn("session start failed for {}: {}", c.counter, e.toString());
             error(c, "AGENT_UNAVAILABLE", "상담을 시작하지 못했어요.", true, refSeq);
@@ -183,13 +191,40 @@ public class GatewayHandler extends TextWebSocketHandler {
         }
         long endedAt = System.currentTimeMillis();
         try {
-            agent.post("/internal/sessions/" + s.id + "/end", JSON.createObjectNode().put("reason", reason).put("endedAt", iso(endedAt)));
-        } catch (IOException e) {
+            agent.endSession(s.id, JSON.createObjectNode().put("reason", reason).put("endedAt", iso(endedAt)));
+        } catch (RuntimeException e) {
             // 에이전트가 안 받아도 화면은 끝낸다. 일지 누락은 에이전트 쪽 복구 대상.
             log.warn("session end not delivered for {}: {}", s.id, e.toString());
         }
+        ended.values().removeIf(e -> endedAt - e.endedAt > ENDED_KEEP_MS);
+        ended.put(s.id, new Ended(c.counter, endedAt));
         both(c.counter, "session.ended", s.id, JSON.createObjectNode().put("sessionId", s.id).put("reason", reason)
                 .put("endedAt", endedAt).put("turns", s.turns.get()));
+    }
+
+    /**
+     * 4.9 에이전트가 만든 이벤트를 단말에 그대로 전달. 끝난 세션은 30분 동안 journal.ready 만.
+     * @return 받을 단말이 하나라도 연결돼 있었는지
+     */
+    boolean push(String sessionId, String target, String type, ObjectNode payload) {
+        if (!type.equals("doc.cards") && !type.equals("journal.ready") && !type.matches("module\\.[a-z0-9-]+\\.[a-z0-9-]+"))
+            throw new AgentException("BAD_EVENT_TYPE", "push 할 수 없는 type: " + type, false);
+        if (!Set.of("officer", "tablet", "both").contains(target)) throw new AgentException("BAD_REQUEST", "target 은 officer, tablet, both 중 하나예요.", false);
+        String counter = sessions.entrySet().stream().filter(e -> e.getValue().id.equals(sessionId)).map(Map.Entry::getKey).findFirst().orElse(null);
+        if (counter == null) {
+            Ended e = ended.get(sessionId);
+            if (e == null || !type.equals("journal.ready") || System.currentTimeMillis() - e.endedAt > ENDED_KEEP_MS) return false;
+            counter = e.counter;
+        }
+        boolean delivered = false;
+        for (String role : new String[] {"officer", "tablet"}) {
+            Conn c = conns.get(role + ":" + counter);
+            if (c != null && (target.equals("both") || target.equals(role))) {
+                send(c, type, sessionId, payload);
+                delivered = true;
+            }
+        }
+        return delivered;
     }
 
     @Override

@@ -14,6 +14,9 @@ public interface AgentPort {
     /** 4.3 배포된 버전의 {skillId, version, thresholds, vocab[], fingerspell}. */
     JsonNode vocab(String skillId);
 
+    /** hello·session.started 의 skill {skillId, name, version}. 명세서 4장에는 없고 같은 프로세스라 더한 것. */
+    JsonNode skillInfo(String skillId);
+
     /** 4.4 세션 등록 → {sessionId, skill}. */
     JsonNode startSession(JsonNode req);
 

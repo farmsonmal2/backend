@@ -60,6 +60,12 @@ public class AgentService {
         return out;
     }
 
+    /** hello·session.started 의 skill {skillId, name, version} (배포된 버전). */
+    public ObjectNode skillInfo(String skillId) {
+        ObjectNode c = skills.deployed(skillId).orElseThrow(() -> bad("배포된 Skill 이 없어요: " + skillId));
+        return JSON.createObjectNode().put("skillId", skillId).put("name", c.get("name").asText()).put("version", c.get("version").asText());
+    }
+
     /** 4.4 세션 등록. 같은 sessionId 로 다시 오면 같은 답 (실시간 재시도 대비). */
     public JsonNode startSession(JsonNode req) {
         String sid = text(req, "sessionId"), counterId = text(req, "counterId"), skillId = text(req, "skillId");
@@ -118,6 +124,21 @@ public class AgentService {
                 if (key != null) s.confirmed.add(key);
             }
         return JSON.createObjectNode().put("confirmId", confirmId).put("needsReview", needsReview);
+    }
+
+    /** 4.8 상담 종료 기록. 상담일지는 이어지는 커밋에서 이 뒤에 비동기로 만든다. */
+    public void endSession(String sid, JsonNode req) {
+        String reason = text(req, "reason");
+        OffsetDateTime endedAt;
+        try {
+            endedAt = OffsetDateTime.parse(text(req, "endedAt"));
+        } catch (DateTimeParseException e) {
+            throw bad("endedAt 은 ISO 8601 이어야 해요.");
+        }
+        int n = db.sql("UPDATE session SET ended_at = ?, end_reason = ? WHERE session_id = ? AND ended_at IS NULL")
+                .params(endedAt, reason, sid).update();
+        if (n == 0) throw new AgentException("SESSION_NOT_FOUND", "없거나 이미 끝난 상담이에요: " + sid, false);
+        live.remove(sid);
     }
 
     Live session(String sid) {
