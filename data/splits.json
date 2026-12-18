@@ -1,1 +1,1 @@
-{ "train": ["P01", "P02", "P03"], "test": ["P04"] }
+{ "train": ["P01", "P02", "P03"], "test": [], "holdoutTakeMod": 5 }

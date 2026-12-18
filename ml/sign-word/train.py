@@ -4,6 +4,10 @@
                   --vocab path/to/skills/welfare-center/vocab.csv --out ../../models/sign-word/v1
 
 splits.json: {"train": ["P01","P02","P03"], "test": ["P04"]}  (참여자 기준, 섞지 않음)
+  해커톤(시연자 위주 녹화): {"train": ["P01","P02"], "test": [], "holdoutTakeMod": 5}
+  → train 참여자의 회차 5, 10, 15… 녹화를 test로 뗌 (같은 사람의 다른 회차로 정확도 측정)
+녹화: word는 사람 segments, sentence는 segments가 없으면 분할기 구간 수 == glosses 수일 때 순서대로 라벨.
+  녹화 직후 check_recordings.py로 다시 찍을 파일을 확인.
 검증(early stopping)용은 train 샘플에서 15%를 떼어 씀.
 """
 import argparse

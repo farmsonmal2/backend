@@ -36,8 +36,17 @@ export function autoWordSegment(gloss: string, frames: KpFrame[], marginMs = 100
   };
 }
 
-export function recordingFileName(rec: Pick<KpRecording, 'glosses' | 'signer'>, take: number, scenario?: string) {
-  return `${scenario ?? rec.glosses[0]}__${rec.signer}__${pad(take)}.kp.json`;
+/** 파일 이름. sentence는 gloss 전체 + mood(평서 제외)를 넣어, 첫 단어가 같은 문장끼리 이름이 겹치지 않게 한다. */
+export function recordingFileName(
+  rec: Pick<KpRecording, 'glosses' | 'signer'> & Partial<Pick<KpRecording, 'kind' | 'mood'>>,
+  take: number,
+  scenario?: string,
+) {
+  const base = scenario
+    ?? (rec.kind === 'sentence'
+      ? rec.glosses.join('-') + (rec.mood && rec.mood !== 'statement' ? `-${rec.mood}` : '')
+      : rec.glosses[0]);
+  return `${base}__${rec.signer}__${pad(take)}.kp.json`;
 }
 
 /** 프레임을 모아 .kp.json 객체를 만든다. 원본 영상은 받지도 저장하지도 않는다. */

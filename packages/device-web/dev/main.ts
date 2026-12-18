@@ -89,12 +89,16 @@ $('camStart').onclick = async () => {
 $('camStop').onclick = () => { source?.stop(); source = null; log('카메라 정지'); };
 
 // ---------- 녹화 ----------
-const takeKey = () => `take:${$<HTMLInputElement>('glosses').value}:${$<HTMLInputElement>('signer').value}`;
+// 회차는 파일 이름이 같은 묶음(kind·glosses·mood·시나리오·signer)마다 따로 센다
+const takeKey = () => ['take', ...['kind', 'glosses', 'mood', 'scenario', 'signer'].map((id) => $<HTMLInputElement>(id).value.trim())].join(':');
 const refreshTake = () => { $<HTMLInputElement>('take').value = localStorage.getItem(takeKey()) ?? '1'; };
-$('glosses').onchange = refreshTake; $('signer').onchange = refreshTake; refreshTake();
+for (const id of ['kind', 'glosses', 'mood', 'scenario', 'signer']) $(id).onchange = refreshTake;
+refreshTake();
 
 $('recStart').onclick = () => {
   if (!source) return log('카메라를 먼저 시작하세요');
+  if ($<HTMLInputElement>('glosses').value.split(',').some((g) => g.trim().includes(' ')))
+    return log('glosses는 쉼표로 나눠 주세요 (예: 장애인연금, 상담, 오다)');
   if (!$<HTMLInputElement>('consent').checked && !confirm('동의 없이 녹화합니다. 이 파일은 학습·시험에 쓰이지 않습니다. 계속할까요?')) return;
   try {
     recorder = createRecorder({
@@ -111,11 +115,9 @@ $('recStop').onclick = () => {
   if (!recorder) return;
   lastRec = recorder.finish();
   recorder = null;
-  // mood 녹화는 segments를 비워 둬도 됨: 분석 때 손이 보인 구간 전체를 문장 구간으로 씀
-  const segs = lastRec.kind === 'sentence' && !lastRec.segments.length && !lastRec.mood
-    ? lastRec.glosses.map((g) => ({ gloss: g, startMs: 0, endMs: 0 }))
-    : lastRec.segments;
-  $<HTMLTextAreaElement>('segments').value = JSON.stringify(segs, null, 1);
+  // sentence는 segments를 비워 둔다: 학습 때 분할기 구간 수 == glosses 수이면 순서대로 라벨 (check_recordings.py로 확인)
+  $<HTMLTextAreaElement>('segments').value = JSON.stringify(lastRec.segments, null, 1);
+  if (lastRec.kind === 'sentence' && !lastRec.mood) log('⚠ sentence 녹화는 mood를 고르세요 (보통 statement)');
   const dur = lastRec.frames.length ? lastRec.frames.at(-1)!.captureTs - lastRec.frames[0].captureTs : 0;
   log(`녹화 끝: ${lastRec.frames.length}프레임, ${dur}ms, fps≈${lastRec.fps}, mood=${lastRec.mood ?? '-'}, 영상 ${lastRec.frames[0]?.frameW ?? '-'}x${lastRec.frames[0]?.frameH ?? '-'}. segments 확인 후 저장`);
 };

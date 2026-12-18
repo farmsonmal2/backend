@@ -12,30 +12,64 @@ from .preprocess import F, L_FLAG, R_FLAG, SL, load_recording, segment_frames, s
 from .segmenter import label_segments, segment_recording
 
 
-def split_of(signer: str, splits: dict) -> str | None:
+def take_of(path: Path) -> int | None:
+    """파일 이름 끝의 회차 번호 (…__P01__007.kp.json → 7)."""
+    tail = path.name.removesuffix(".kp.json").rsplit("__", 1)[-1]
+    return int(tail) if tail.isdigit() else None
+
+
+def split_of(signer: str, splits: dict, take: int | None = None) -> str | None:
+    """참여자 기준. splits에 "holdoutTakeMod": N 이 있으면 train 참여자의 회차 % N == 0 녹화는 test로
+    (해커톤: 시연자 한 명 위주로 찍을 때, 같은 사람의 다른 회차로 정확도를 잼)."""
     for name, signers in splits.items():
-        if signer in signers:
+        if isinstance(signers, list) and signer in signers:
+            mod = splits.get("holdoutTakeMod")
+            if name == "train" and mod and take is not None and take % int(mod) == 0:
+                return "test"
             return name
     return None
+
+
+def labeled_segments(rec: dict) -> tuple[list[dict], str | None]:
+    """분할기 구간 + 정답 gloss. 반환: (구간 목록, 라벨을 못 붙인 이유 또는 None).
+    - 사람 segments가 있으면: 겹침 50% 규칙 (명세서 6.3 v1.1)
+    - sentence 녹화에 segments가 없으면: 분할기 구간 수 == glosses 수일 때만 순서대로 붙임
+      (문장 녹화마다 사람이 구간을 찍지 않아도 되게. 수가 다르면 그 녹화는 통째로 뺌)"""
+    auto = segment_recording(rec)
+    if rec.get("segments"):
+        return label_segments(auto, rec["segments"]), None
+    gl = rec.get("glosses") or []
+    if rec.get("kind") == "sentence" and gl:
+        if len(auto) == len(gl):
+            return [{**s, "gloss": g} for s, g in zip(auto, gl)], None
+        return [{**s, "gloss": None} for s in auto], f"count_mismatch(auto={len(auto)}, glosses={len(gl)})"
+    return [{**s, "gloss": None} for s in auto], "no_segments"
 
 
 def collect(data_dir: str | Path, labels: list[str], splits_path: str | Path) -> dict[str, list[dict]]:
     """{'train': [...], 'test': [...]} 각 항목: {rec, start, end, y, file}"""
     splits = json.loads(Path(splits_path).read_text(encoding="utf-8"))
     lab = {g: i for i, g in enumerate(labels)}
-    out: dict[str, list[dict]] = {k: [] for k in splits}
-    skipped = {"consent": 0, "no_split": 0, "unknown_gloss": 0, "no_label": 0}
+    out: dict[str, list[dict]] = {k: [] for k, v in splits.items() if isinstance(v, list)}
+    skipped = {"consent": 0, "no_split": 0, "unknown_gloss": 0, "no_label": 0, "bad_file": 0}
     for p in sorted(Path(data_dir).glob("*.kp.json")):
         rec = load_recording(p)
         if not rec.get("consent"):
             skipped["consent"] += 1
             continue
-        sp = split_of(rec["signer"], splits)
+        sp = split_of(rec["signer"], splits, take_of(p))
         if sp is None:
             skipped["no_split"] += 1
             continue
-        # 명세서 v1.1 6.3: 학습 구간도 추론과 같은 분할기(7.1)로 자르고, 사람 segments는 정답 라벨에만 씀
-        for s in label_segments(segment_recording(rec), rec["segments"]):
+        if sp not in out:
+            out[sp] = []
+        # 명세서 v1.1 6.3: 학습 구간도 추론과 같은 분할기(7.1)로 자르고, 사람 라벨은 gloss에만 씀
+        segs, why = labeled_segments(rec)
+        if why:
+            skipped["bad_file"] += 1
+            print(f"  skip {p.name}: {why}")
+            continue
+        for s in segs:
             if s["gloss"] is None:
                 skipped["no_label"] += 1
                 continue

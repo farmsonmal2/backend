@@ -1,0 +1,15 @@
+gloss,label,highRiskType,modelIndex,clipFile,thumbFile,durationMs,confusable,clipSource
+장애인연금,장애인연금,benefit,0,disability-pension.mp4,disability-pension.jpg,1500,장애수당,self
+장애수당,장애수당,benefit,1,disability-allowance.mp4,disability-allowance.jpg,1400,장애인연금,self
+신청,신청,,2,apply.mp4,apply.jpg,1100,,self
+오다,왔어요,,3,come.mp4,come.jpg,900,,self
+안녕하세요,안녕하세요,,4,,,,,
+상담,상담,,5,,,,,
+받다,받아요,,6,,,,,
+원하다,원해요,,7,,,,,
+어떻게,어떻게,,8,,,,,
+얼마,얼마,,9,,,,,
+맞다,맞아요,,10,,,,,
+모르다,몰라요,,11,,,,,
+감사,감사합니다,,12,,,,,
+접수,접수,,13,register.mp4,register.jpg,1200,,self
