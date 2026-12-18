@@ -112,7 +112,8 @@ public final class Verifier {
         List<Guess> risky = new ArrayList<>();
         for (int k = 0; k < w.get("top3").size(); k++) {
             Guess g = top(w, k);
-            if (riskKey(g.gloss) != null) risky.add(g);
+            // 후보로 보여 주지 않을 만큼 낮은 점수(0.05 미만)는 묻는 이유도 되지 않는다. 1순위는 점수와 상관없이 본다
+            if (riskKey(g.gloss) != null && (k == 0 || g.score >= CANDIDATE_MIN)) risky.add(g);
         }
         if (risky.isEmpty()) return null;
         Guess first = top(w, 0);
@@ -139,7 +140,7 @@ public final class Verifier {
         return w.get("top3").size() > 1 && top(w, 0).score < tauLow && top(w, 1).score >= OTHER_RISK_MIN;
     }
 
-    /** top3 중 vocab(또는 값 단어)이고 0.05 이상, 2~3개. 모자라면 1순위의 confusable 로 채움. */
+    /** top3 중 vocab(또는 값 단어)이고 0.05 이상, 2~3개. 모자라면 1순위의 confusable, 그다음 남은 top3 로 채움. */
     private ArrayNode candidates(JsonNode w) {
         List<ObjectNode> out = new ArrayList<>();
         for (int k = 0; k < w.get("top3").size() && out.size() < 3; k++) {
@@ -152,6 +153,11 @@ public final class Verifier {
                 if (out.size() >= 2) break;
                 if (out.stream().noneMatch(o -> o.get("gloss").asText().equals(c.asText()))) out.add(candidate(c.asText(), 0));
             }
+        // 그래도 하나뿐이면(헷갈리는 단어가 없는 고위험 단어) 다음 순위 인식 결과로 채운다. 고위험 단어를 안 묻고 넘기지 않으면서 규약의 최소 2개를 지킨다
+        for (int k = 1; k < w.get("top3").size() && out.size() < 2; k++) {
+            Guess g = top(w, k);
+            if (vocab.containsKey(g.gloss) && out.stream().noneMatch(o -> o.get("gloss").asText().equals(g.gloss))) out.add(candidate(g.gloss, g.score));
+        }
         ArrayNode arr = JSON.createArrayNode();
         for (int n = 0; n < out.size(); n++) {
             ObjectNode o = arr.addObject().put("candId", "c" + (n + 1));

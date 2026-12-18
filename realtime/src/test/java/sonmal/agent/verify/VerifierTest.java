@@ -150,4 +150,21 @@ class VerifierTest {
         JsonNode r = new Verifier(strict, 2027).verify(words(w(0, "장애인연금:0.95,장애수당:0.02,신청:0.01")), Set.of("benefit:장애인연금"));
         assertEquals("confirm", r.get("decision").asText());
     }
+
+    @Test
+    void riskyWordBelow005IsNotAReasonToAsk() throws Exception {
+        assertEquals("pass", v.verify(words(w(0, "어떻게:0.98,장애수당:0.019,신청:0.001")), Set.of()).get("decision").asText());
+        assertEquals("confirm", v.verify(words(w(0, "어떻게:0.90,장애수당:0.05,신청:0.01")), Set.of()).get("decision").asText(), "0.05 부터는 묻는다");
+        assertEquals("confirm", v.verify(words(w(0, "장애수당:0.99,상담:0.005,신청:0.005")), Set.of()).get("decision").asText(), "1순위는 늘 묻는다");
+    }
+
+    @Test
+    void loneRiskyWordIsStillAskedWithTwoCandidates() throws Exception {
+        // 개선 제안으로 고위험이 된 단어는 confusable 이 없다. 후보가 하나뿐이라고 확인 없이 넘기면 안 된다
+        var skill = (com.fasterxml.jackson.databind.node.ObjectNode) SkillFolder.read(Path.of("../skills/welfare-center"));
+        skill.withObject("/risk/types/benefit").withArray("glosses").add("신청");
+        JsonNode r = new Verifier(skill).verify(words(w(0, "신청:0.99,상담:0.006,얼마:0.004")), Set.of());
+        assertEquals("confirm", r.get("decision").asText());
+        assertEquals(java.util.List.of("신청", "상담"), r.at("/items/0/candidates").findValuesAsText("gloss"));
+    }
 }
