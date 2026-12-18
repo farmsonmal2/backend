@@ -53,7 +53,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115", "CC-404", "HP-001"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115", "CC-116", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
         r.add("sonmal.llm-url", () -> "http://localhost:" + llm.port());
@@ -107,7 +107,7 @@ class GatewayTest {
     /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
     @BeforeEach
     void counters() {
-        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115"})
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115", "CC-116"})
             db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
     }
 
@@ -643,6 +643,23 @@ class GatewayTest {
         Mockito.verify(agent, atLeastOnce()).turn(turns.capture());
         assertTrue(turns.getAllValues().stream().anyMatch(b -> b.path("speaker").asText().equals("deaf")
                 && b.path("status").asText().equals("delivered") && b.path("sessionId").asText().equals(sid)), turns.getAllValues().toString());
+    }
+
+    @Test
+    void clientAckIsAcceptedWithoutError() throws Exception {
+        verifyAnswers("{\"decision\":\"pass\",\"rule\":4}");
+        var r = signOneWordSentence("CC-116");
+        Client o = (Client) r[0], t = (Client) r[1];
+        JsonNode cap = o.until("caption.show");
+        o.send("client.ack", (String) r[2], "{\"refType\":\"caption.show\",\"refSeq\":%d,\"shownAt\":%d}"
+                .formatted(cap.get("seq").asLong(), System.currentTimeMillis()));
+        o.send("client.ack", (String) r[2], "{\"refType\":\"caption.show\",\"refSeq\":99999,\"shownAt\":1}"); // 모르는 seq 도 조용히
+        o.send("ping", null, "{}");
+        for (JsonNode n; !(n = o.next()).get("type").asText().equals("pong"); )
+            assertFalse(n.get("type").asText().equals("error"), "client.ack must not answer with error: " + n);
+        o.send("client.ack", (String) r[2], "{\"refType\":\"hello\",\"refSeq\":1,\"shownAt\":1}");
+        assertEquals("BAD_MESSAGE", o.until("error").at("/payload/code").asText());
+        end(o, t, (String) r[2]);
     }
 
     @Test

@@ -60,7 +60,15 @@ public class GatewayHandler extends TextWebSocketHandler {
     private static final CloseStatus TRY_AGAIN_LATER = new CloseStatus(1013, "AGENT_UNAVAILABLE");
 
     /** 서버→클라이언트 seq 는 연결마다 1부터. */
-    private record Conn(String role, String counter, ObjectNode skill, WebSocketSession ws, AtomicLong seq) {}
+    private record Conn(String role, String counter, ObjectNode skill, WebSocketSession ws, AtomicLong seq, Map<Long, Long> sentAt) {
+        Conn(String role, String counter, ObjectNode skill, WebSocketSession ws, AtomicLong seq) {
+            this(role, counter, skill, ws, seq, new ConcurrentHashMap<>());
+        }
+    }
+
+    /** client.ack 로 화면에 그린 시각을 받는 이벤트 (3.3). 보낸 시각을 seq 별로 기억해 7.8 의 display 를 잰다. */
+    private static final Set<String> ACKED = Set.of("caption.show", "confirm.request", "sign.play");
+    private static final int SENT_KEEP = 64; // 연결마다 최근 이만큼만 기억한다 (ack 가 안 오는 화면에서 쌓이지 않게)
 
     private static final class Session {
         final String id;
@@ -221,6 +229,7 @@ public class GatewayHandler extends TextWebSocketHandler {
         }
         switch (msg.get("type").asText()) {
             case "ping" -> send(c, "pong", null, JSON.createObjectNode().put("serverTs", System.currentTimeMillis()));
+            case "client.ack" -> clientAck(c, msg, refSeq);
             case "session.start" -> startSession(c, msg, refSeq);
             case "session.end" -> endSession(c, msg, refSeq);
             case "kp.frame" -> kpFrame(c, msg, refSeq);
@@ -229,6 +238,20 @@ public class GatewayHandler extends TextWebSocketHandler {
             case "audio.end" -> audioEnd(c, msg, refSeq);
             default -> error(c, "BAD_EVENT_TYPE", "아직 지원하지 않는 이벤트예요.", false, refSeq);
         }
+    }
+
+    /** client.ack (3.3): 보낸 시각과 shownAt(서버 시각으로 보정됨)의 차이를 7.8 의 display 로 남긴다. 응답은 없다. */
+    private void clientAck(Conn c, JsonNode msg, Long refSeq) {
+        JsonNode p = msg.get("payload");
+        if (!ACKED.contains(p.path("refType").asText()) || !p.path("refSeq").isIntegralNumber() || !p.path("shownAt").isIntegralNumber()) {
+            error(c, "BAD_MESSAGE", "refType(caption.show, confirm.request, sign.play), refSeq, shownAt 이 필요해요.", false, refSeq);
+            return;
+        }
+        Long sent = c.sentAt.remove(p.get("refSeq").asLong());
+        if (sent == null) return; // 오래됐거나 다시 연결하기 전의 seq: 잴 수 없으니 버린다
+        // shortcut: 7.8 은 문장마다 모든 구간을 Langfuse 에 남기는데, 지금은 display 만 로그로. 지연 기록을 만들 때 이 값을 같이 넣는다
+        log.info("latency {} seq {} on {}:{} display {}ms", p.get("refType").asText(), p.get("refSeq").asLong(), c.role, c.counter,
+                p.get("shownAt").asLong() - sent);
     }
 
     private static final int MAX_UTTERANCE_BYTES = 60 * 32000; // 60초 (16kHz × 2바이트). 넘는 음성은 버린다
@@ -983,8 +1006,12 @@ public class GatewayHandler extends TextWebSocketHandler {
     private void send(Conn c, String type, String sessionId, ObjectNode payload) {
         // 한 연결에 프레임 스레드와 문장 스레드가 같이 보낸다: seq 발급과 전송을 묶어야 받는 쪽 순서가 seq 와 같다 (2.1)
         synchronized (c) {
-            var m = JSON.createObjectNode().put("type", type).put("v", 1).put("seq", c.seq.incrementAndGet())
-                    .put("ts", System.currentTimeMillis());
+            long seq = c.seq.incrementAndGet(), now = System.currentTimeMillis();
+            var m = JSON.createObjectNode().put("type", type).put("v", 1).put("seq", seq).put("ts", now);
+            if (ACKED.contains(type)) {
+                c.sentAt.put(seq, now);
+                if (c.sentAt.size() > SENT_KEEP) c.sentAt.keySet().removeIf(k -> k <= seq - SENT_KEEP);
+            }
             if (sessionId != null) m.put("sessionId", sessionId);
             m.set("payload", payload);
             try {
