@@ -49,6 +49,9 @@ class RealtimeBridge implements RealtimePort {
     @Override
     public boolean recognizerUp() { return gateway.recognizerUp(); }
 
+    @Override
+    public boolean sttUp() { return gateway.sttUp(); }
+
     // ===== 여기부터 MOCK (유현이 실제 구현으로 바꿀 곳) =====
     // 바꾼 뒤에는 응답의 "mock": true 를 빼 주세요. 그 값이 있으면 관리 웹 Eval 점수에 mock 표시가 붙어요.
 

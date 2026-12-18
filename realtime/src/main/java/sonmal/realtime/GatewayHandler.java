@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
@@ -32,6 +33,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import org.springframework.web.socket.BinaryMessage;
 import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
@@ -45,7 +47,7 @@ import sonmal.agent.Masking;
 /**
  * /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end,
  * kp.frame → recog.state/recog.partial → 문장 끝 caption.show/retry.request,
- * 되묻기 confirm.request/pick/closed/status (명세서 2~3장, 4.6, 7.1~7.2, 7.9).
+ * 되묻기 confirm.request/pick/closed/status, 공무원 발화 audio.* → speech.text/sign.play (명세서 2~3장, 4.6, 7.1~7.4, 7.9).
  */
 @Component
 public class GatewayHandler extends TextWebSocketHandler {
@@ -80,6 +82,11 @@ public class GatewayHandler extends TextWebSocketHandler {
         volatile Confirm confirm; // 열려 있는 되묻기. 한 번에 하나 (문장 스레드가 하나라서)
         final AtomicInteger localConfirmSeq = new AtomicInteger(); // CF-LOCAL-순번
         final Set<String> localConfirmed = ConcurrentHashMap.newKeySet(); // CF-LOCAL 로 확인한 고위험 gloss (4.6: 이 세션 동안만)
+        // 공무원 발화 (3.3). 같은 연결의 메시지는 차례로 오므로 utt 는 WS 스레드만 만진다
+        String uttId; // 열린 발화의 clientUttId, 없으면 null
+        ByteArrayOutputStream pcm;
+        // 발화 처리는 문장과 따로, 발화끼리는 차례로 (7.9 "두 방향은 서로 기다리지 않아요")
+        final ExecutorService speechWorker = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
 
         Session(String id, long startedAt) {
             this.id = id;
@@ -109,6 +116,7 @@ public class GatewayHandler extends TextWebSocketHandler {
 
     private final AgentService agent;
     private final LlmClient llm;
+    private final SpeechToText stt;
     private final Map<String, String> tokens = new HashMap<>(); // "role:counter" -> token
     private final Map<String, Conn> conns = new ConcurrentHashMap<>(); // "role:counter" -> 현재 연결
     private final Map<String, Session> sessions = new ConcurrentHashMap<>(); // counter -> 진행 중인 상담
@@ -122,10 +130,11 @@ public class GatewayHandler extends TextWebSocketHandler {
     private final java.time.Duration verifyLimit; // 4.5: 150ms
     private static final ExecutorService VERIFY = Executors.newVirtualThreadPerTaskExecutor(); // 시간 제한을 걸려고 따로 돌린다
 
-    GatewayHandler(AgentService agent, LlmClient llm, @Value("${sonmal.device-tokens}") String deviceTokens,
+    GatewayHandler(AgentService agent, LlmClient llm, SpeechToText stt, @Value("${sonmal.device-tokens}") String deviceTokens,
             @Value("${sonmal.model-dir}") String modelDir, @Value("${sonmal.verify-timeout-ms:150}") long verifyTimeoutMs) throws Exception {
         this.agent = agent;
         this.llm = llm;
+        this.stt = stt;
         this.verifyLimit = java.time.Duration.ofMillis(verifyTimeoutMs);
         this.model = loadModel(Path.of(modelDir).toAbsolutePath().normalize());
         log.info("word model {} loaded from {} ({} labels)", model.version, modelDir, model.labels.size());
@@ -216,9 +225,143 @@ public class GatewayHandler extends TextWebSocketHandler {
             case "session.end" -> endSession(c, msg, refSeq);
             case "kp.frame" -> kpFrame(c, msg, refSeq);
             case "confirm.pick" -> confirmPick(c, msg, refSeq);
+            case "audio.start" -> audioStart(c, msg, refSeq);
+            case "audio.end" -> audioEnd(c, msg, refSeq);
             default -> error(c, "BAD_EVENT_TYPE", "아직 지원하지 않는 이벤트예요.", false, refSeq);
         }
     }
+
+    private static final int MAX_UTTERANCE_BYTES = 60 * 32000; // 60초 (16kHz × 2바이트). 넘는 음성은 버린다
+
+    /** 공무원 음성 바이너리 프레임 (3.3). 열린 발화가 없으면 버린다. */
+    @Override
+    protected void handleBinaryMessage(WebSocketSession raw, BinaryMessage message) {
+        Conn c = (Conn) raw.getAttributes().get("conn");
+        if (c == null || !c.role.equals("officer")) return;
+        Session s = sessions.get(c.counter);
+        if (s == null || s.pcm == null) return;
+        var buf = message.getPayload();
+        if (s.pcm.size() + buf.remaining() > MAX_UTTERANCE_BYTES) return;
+        byte[] b = new byte[buf.remaining()];
+        buf.get(b);
+        s.pcm.writeBytes(b);
+    }
+
+    private Session officerSession(Conn c, JsonNode msg, Long refSeq) {
+        if (!c.role.equals("officer")) {
+            error(c, "FORBIDDEN", "공무원 화면만 음성을 보낼 수 있어요.", false, refSeq);
+            return null;
+        }
+        Session s = sessions.get(c.counter);
+        String sid = msg.path("sessionId").asText(null);
+        if (s == null || (sid != null && !sid.equals(s.id))) {
+            error(c, "SESSION_NOT_ACTIVE", "진행 중인 상담이 없어요.", false, refSeq);
+            return null;
+        }
+        return s;
+    }
+
+    private void audioStart(Conn c, JsonNode msg, Long refSeq) {
+        Session s = officerSession(c, msg, refSeq);
+        if (s == null) return;
+        JsonNode p = msg.get("payload");
+        if (p.path("clientUttId").asText().isBlank() || p.path("sampleRate").asInt() != 16000 || !p.path("format").asText().equals("pcm_s16le")) {
+            error(c, "BAD_REQUEST", "clientUttId, sampleRate 16000, format pcm_s16le 이 필요해요.", false, refSeq);
+            return;
+        }
+        if (s.uttId != null) {
+            error(c, "AUDIO_ALREADY_OPEN", "이전 발화를 먼저 끝내 주세요.", false, refSeq);
+            return;
+        }
+        s.uttId = p.get("clientUttId").asText();
+        s.pcm = new ByteArrayOutputStream();
+    }
+
+    private void audioEnd(Conn c, JsonNode msg, Long refSeq) {
+        Session s = officerSession(c, msg, refSeq);
+        if (s == null) return;
+        String id = msg.at("/payload/clientUttId").asText();
+        if (s.uttId == null || !s.uttId.equals(id)) {
+            error(c, "BAD_REQUEST", "열려 있는 발화가 아니에요: " + id, false, refSeq);
+            return;
+        }
+        byte[] pcm = s.pcm.toByteArray();
+        s.uttId = null;
+        s.pcm = null;
+        String skillId = c.skill.get("skillId").asText();
+        try {
+            s.speechWorker.execute(() -> {
+                try {
+                    speech(c.counter, skillId, s, id, pcm);
+                } catch (RuntimeException e) {
+                    log.error("utterance {} failed in {}", id, s.id, e);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) { // 상담 종료와 엇갈림: 버린다
+            log.info("utterance {} dropped, session {} ended", id, s.id);
+        }
+    }
+
+    /**
+     * 공무원 발화 하나 (명세서 10장 21~25): STT → speech.text (공무원 웹) → 쉬운 한국어·gloss → sign.play (태블릿) → /internal/turns.
+     */
+    private void speech(String counter, String skillId, Session s, String clientUttId, byte[] pcm) {
+        if (s.ended) return;
+        String text;
+        try {
+            text = stt.transcribe(pcm);
+        } catch (IOException e) {
+            log.warn("stt failed for {} in {}: {}", clientUttId, s.id, e.toString());
+            Conn o = conns.get("officer:" + counter);
+            if (o != null) error(o, "UPSTREAM_TIMEOUT", "음성 인식이 응답하지 않았어요. 다시 말해 주세요.", true, null);
+            return;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return;
+        }
+        Conn o = conns.get("officer:" + counter);
+        if (text.isEmpty()) {
+            if (o != null) error(o, "STT_EMPTY", "말을 알아듣지 못했어요. 다시 말해 주세요.", true, null);
+            return;
+        }
+        String no = s.id.substring(s.id.lastIndexOf('-') + 1);
+        int turn = s.turns.incrementAndGet();
+        String utteranceId = "U-%s-%03d".formatted(no, turn), turnId = "T-%s-%03d".formatted(no, turn);
+        if (o != null) send(o, "speech.text", s.id, JSON.createObjectNode().put("clientUttId", clientUttId)
+                .put("utteranceId", utteranceId).put("turnId", turnId).put("text", text));
+
+        Map<String, JsonNode> vocab = vocab(skillId);
+        List<String> keep = highRisk(vocab).stream().filter(text::contains).toList();
+        LlmClient.Speech sp = llm.koreanToGloss(text, vocab.keySet(), keep);
+        var p = JSON.createObjectNode().put("playId", "P-%s-%03d".formatted(no, turn)).put("utteranceId", utteranceId)
+                .put("turnId", turnId).put("text", text).put("easyText", sp.easyText());
+        var clips = p.putArray("clips");
+        long total = 0;
+        List<String> glosses = new ArrayList<>();
+        for (JsonNode item : sp.sequence()) {
+            JsonNode w = vocab.get(item.path("gloss").asText());
+            // shortcut: spell(지문자)은 아직 클립이 없어(4.3 fingerspell 비어 있음) 자막으로만. 지문자 클립이 생기면 자모로 나눠 붙인다 (7.4)
+            if (w == null) continue;
+            glosses.add(w.get("gloss").asText());
+            clips.addObject().put("gloss", w.get("gloss").asText()).put("kind", "word").put("label", w.path("label").asText())
+                    .put("clipUrl", w.path("clipUrl").asText()).put("durationMs", w.path("durationMs").asInt());
+            total += w.path("durationMs").asInt();
+        }
+        p.put("totalMs", total);
+        Conn t = conns.get("tablet:" + counter);
+        if (t != null) send(t, "sign.play", s.id, p);
+
+        var body = JSON.createObjectNode().put("sessionId", s.id).put("turnId", turnId).put("speaker", "officer").put("text", Masking.mask(text));
+        Masking.maskGlosses(glosses).forEach(body.putArray("glosses")::add);
+        try {
+            agent.turn(body);
+        } catch (RuntimeException e) {
+            log.warn("turn {} not delivered: {}", turnId, e.toString());
+        }
+    }
+
+    /** 4.11 /health 의 stt. */
+    boolean sttUp() { return stt.up(); }
 
     private void startSession(Conn c, JsonNode msg, Long refSeq) {
         if (!c.role.equals("officer")) {
@@ -742,9 +885,11 @@ public class GatewayHandler extends TextWebSocketHandler {
         Confirm open = s.confirm;
         if (open != null) open.result().complete(new Pick("timeout", JSON.createArrayNode(), -1)); // 기다리지 않고 마감으로 닫는다
         s.worker.shutdown();
+        s.speechWorker.shutdown(); // 끝나지 않은 발화는 기다리고, 열린 발화(audio.end 전)는 버린다
         try {
-            // 문장 하나 최악: LLM 2s + verify + turns 3s
+            // 문장 하나 최악: LLM 2s + verify + turns 3s. 발화는 STT 3s + LLM 2s 라 같은 시간 안에 같이 끝난다
             if (!s.worker.awaitTermination(7, TimeUnit.SECONDS)) log.warn("sentences still running at end of {}", s.id);
+            if (!s.speechWorker.awaitTermination(1, TimeUnit.SECONDS)) log.warn("utterances still running at end of {}", s.id);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

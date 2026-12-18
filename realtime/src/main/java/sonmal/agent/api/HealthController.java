@@ -32,8 +32,7 @@ class HealthController {
         this.version = version;
         checks.put("db", () -> db.sql("SELECT 1").query(Integer.class).single() == 1);
         checks.put("llm", llm::up);
-        // TODO(유현): 음성 인식이 생기면 실제 확인으로 바꿔 주세요. 지금은 없으므로 down
-        checks.put("stt", () -> false);
+        checks.put("stt", realtime::sttUp);
         checks.put("recognizer", realtime::recognizerUp);
     }
 

@@ -10,7 +10,7 @@ import java.nio.charset.StandardCharsets;
 
 /**
  * vLLM 흉내 (명세서 7.2, /v1/chat/completions). glosses 를 이어 "…요." 로 끝낸다. keepAsIs 는 그대로 들어가서 검사를 통과한다.
- * 문장 만들기(gloss_to_korean)만 답하고 상담일지 요청은 500: 일지는 테스트에서 기록으로 정리된다.
+ * 문장 만들기(gloss_to_korean)와 공무원 말 바꾸기(korean_to_gloss, 원문 그대로)만 답하고 상담일지 요청은 500: 일지는 테스트에서 기록으로 정리된다.
  */
 class MockLlm {
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -32,13 +32,25 @@ class MockLlm {
         } catch (IOException e) {
             user = JSON.createObjectNode();
         }
-        if (fails || !user.path("task").asText().equals("gloss_to_korean")) {
+        String task = user.path("task").asText();
+        if (fails || !(task.equals("gloss_to_korean") || task.equals("korean_to_gloss"))) {
             reply(ex, 500, "{}");
             return;
         }
-        var words = new StringBuilder();
-        user.path("glosses").forEach(g -> words.append(words.isEmpty() ? "" : " ").append(g.asText()));
-        String content = JSON.createObjectNode().put("text", words + "요.").toString();
+        String content;
+        if (task.equals("korean_to_gloss")) { // 원문을 그대로 easyText 로, 원문에 나오는 허용 gloss 를 나온 순서대로
+            String text = user.path("text").asText();
+            var answer = JSON.createObjectNode().put("easyText", text);
+            var seq = answer.putArray("sequence");
+            var found = new java.util.TreeMap<Integer, String>();
+            user.path("allowedGlosses").forEach(g -> { int i = text.indexOf(g.asText()); if (i >= 0) found.put(i, g.asText()); });
+            found.values().forEach(g -> seq.addObject().put("gloss", g));
+            content = answer.toString();
+        } else {
+            var words = new StringBuilder();
+            user.path("glosses").forEach(g -> words.append(words.isEmpty() ? "" : " ").append(g.asText()));
+            content = JSON.createObjectNode().put("text", words + "요.").toString();
+        }
         reply(ex, 200, JSON.createObjectNode().set("choices", JSON.createArrayNode().add(
                 JSON.createObjectNode().set("message", JSON.createObjectNode().put("role", "assistant").put("content", content)))).toString());
     }

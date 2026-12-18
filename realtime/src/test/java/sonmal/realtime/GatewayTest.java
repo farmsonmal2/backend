@@ -53,14 +53,44 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-404", "HP-001"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
         r.add("sonmal.llm-url", () -> "http://localhost:" + llm.port());
+        r.add("sonmal.stt-url", () -> "http://localhost:" + stt.getAddress().getPort());
+        r.add("sonmal.stt-key", () -> "test-stt-key");
         r.add("sonmal.verify-timeout-ms", () -> "1000"); // 느린 PC 에서 기본 규칙으로 새지 않게. 무응답 테스트는 이보다 길게 늦춘다
     }
 
     static final MockLlm llm = startLlm();
+
+    static final String SPOKEN = "장애인연금 신청하러 오셨어요?";
+
+    /** Google STT 흉내: 소리가 모두 0 이면 결과 없음, 아니면 SPOKEN. /v1/operations 는 /health 용. */
+    static final com.sun.net.httpserver.HttpServer stt = startStt();
+
+    static com.sun.net.httpserver.HttpServer startStt() {
+        try {
+            var s = com.sun.net.httpserver.HttpServer.create(new java.net.InetSocketAddress("127.0.0.1", 0), 0);
+            s.createContext("/v1/", ex -> {
+                String body = "{}";
+                if (ex.getRequestURI().getPath().equals("/v1/speech:recognize")) {
+                    byte[] pcm = java.util.Base64.getDecoder().decode(JSON.readTree(ex.getRequestBody().readAllBytes()).at("/audio/content").asText());
+                    boolean silent = true;
+                    for (byte b : pcm) silent &= b == 0;
+                    body = silent ? "{}" : JSON.createObjectNode().set("results", JSON.readTree(
+                            "[{\"alternatives\":[{\"transcript\":\"" + SPOKEN + "\",\"confidence\":0.9}]}]")).toString();
+                }
+                byte[] b = body.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                ex.sendResponseHeaders(200, b.length);
+                try (var out = ex.getResponseBody()) { out.write(b); }
+            });
+            s.start();
+            return s;
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+    }
 
     static MockLlm startLlm() {
         try {
@@ -77,7 +107,7 @@ class GatewayTest {
     /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
     @BeforeEach
     void counters() {
-        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113"})
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115"})
             db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
     }
 
@@ -477,6 +507,64 @@ class GatewayTest {
         } finally {
             realtime.reloadSkill("welfare-center", "test"); // 다른 테스트에 틀린 어휘가 남지 않게
         }
+    }
+
+    /** 상담을 열고 공무원이 0.3초 말한다 (100ms 프레임 3개). 반환: [공무원, 태블릿, sessionId] */
+    Object[] speak(String counter, byte fill) throws Exception {
+        var o = officer(counter);
+        var t = tablet(counter);
+        t.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+        o.send("audio.start", sid, "{\"clientUttId\":\"u-1\",\"sampleRate\":16000,\"format\":\"pcm_s16le\"}");
+        byte[] frame = new byte[3200];
+        java.util.Arrays.fill(frame, fill);
+        for (int i = 0; i < 3; i++) o.ws.sendMessage(new org.springframework.web.socket.BinaryMessage(frame));
+        o.send("audio.end", sid, "{\"clientUttId\":\"u-1\",\"durationMs\":300}");
+        return new Object[] {o, t, sid};
+    }
+
+    @Test
+    void officerSpeechGoesToBothScreensAndAgent() throws Exception {
+        var r = speak("CC-114", (byte) 1);
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+        JsonNode st = o.until("speech.text");
+        assertEquals(keys(example("speech.text").get("payload")), keys(st.get("payload")));
+        assertEquals("u-1", st.at("/payload/clientUttId").asText());
+        assertEquals(SPOKEN, st.at("/payload/text").asText());
+        String no = sid.substring(sid.lastIndexOf('-') + 1);
+        assertEquals("U-" + no + "-001", st.at("/payload/utteranceId").asText());
+
+        JsonNode play = t.until("sign.play");
+        assertEquals(keys(example("sign.play").get("payload")), keys(play.get("payload")));
+        assertEquals(keys(example("sign.play").at("/payload/clips/0")), keys(play.at("/payload/clips/0")));
+        assertEquals(st.at("/payload/turnId"), play.at("/payload/turnId"));
+        assertEquals(SPOKEN, play.at("/payload/easyText").asText());
+        assertEquals("장애인연금", play.at("/payload/clips/0/gloss").asText());
+        assertEquals("신청", play.at("/payload/clips/1/gloss").asText());
+        assertTrue(play.at("/payload/clips/0/clipUrl").asText().startsWith("/media/clips/"));
+        assertEquals(play.at("/payload/clips/0/durationMs").asInt() + play.at("/payload/clips/1/durationMs").asInt(), play.at("/payload/totalMs").asInt());
+
+        end(o, t, sid);
+        var turns = ArgumentCaptor.forClass(JsonNode.class);
+        Mockito.verify(agent, atLeastOnce()).turn(turns.capture());
+        assertTrue(turns.getAllValues().stream().anyMatch(b -> b.path("sessionId").asText().equals(sid) && b.path("speaker").asText().equals("officer")
+                && b.path("text").asText().equals(SPOKEN) && b.at("/glosses/0").asText().equals("장애인연금")), turns.getAllValues().toString());
+    }
+
+    @Test
+    void silenceGivesSttEmptyAndSecondStartIsRefused() throws Exception {
+        var r = speak("CC-115", (byte) 0);
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+        assertEquals("STT_EMPTY", o.until("error").at("/payload/code").asText());
+        o.send("audio.start", sid, "{\"clientUttId\":\"u-2\",\"sampleRate\":16000,\"format\":\"pcm_s16le\"}");
+        o.send("audio.start", sid, "{\"clientUttId\":\"u-3\",\"sampleRate\":16000,\"format\":\"pcm_s16le\"}");
+        assertEquals("AUDIO_ALREADY_OPEN", o.until("error").at("/payload/code").asText());
+        t.send("audio.start", sid, "{\"clientUttId\":\"u-4\",\"sampleRate\":16000,\"format\":\"pcm_s16le\"}");
+        assertEquals("FORBIDDEN", t.until("error").at("/payload/code").asText());
+        end(o, t, sid);
     }
 
     @Test

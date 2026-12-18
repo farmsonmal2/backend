@@ -22,4 +22,7 @@ public interface RealtimePort {
 
     /** 4.11 /health 의 recognizer: 수어 단어 모델이 추론할 수 있는지. */
     boolean recognizerUp();
+
+    /** 4.11 /health 의 stt: 음성 인식 서비스가 응답하는지. */
+    boolean sttUp();
 }
