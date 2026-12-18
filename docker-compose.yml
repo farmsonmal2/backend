@@ -1,0 +1,12 @@
+# 로컬 개발용. 서비스 이름·포트는 명세서 11.2.
+services:
+  db:
+    image: pgvector/pgvector:pg17
+    environment:
+      POSTGRES_DB: sonmal
+      POSTGRES_USER: ${DB_USER:-sonmal}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-sonmal}
+    ports: ["5432:5432"]
+    volumes: [db:/var/lib/postgresql/data]
+volumes:
+  db:
