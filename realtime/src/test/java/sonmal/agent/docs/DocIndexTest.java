@@ -35,8 +35,8 @@ class DocIndexTest {
 
     @Test
     void foldersAreIndexedOnceAndSearchable() {
-        store.run(null);
-        store.run(null);
+        store.load();
+        store.load();
         assertEquals(6L, db.sql("SELECT count(*) FROM doc_chunk WHERE skill_id = 'welfare-center'").query(Long.class).single(), "문서 2개 × 제목 3개");
         var hit = docs.search("welfare-center", "1.0.0", "구비서류 신분증", 1).get(0);
         assertEquals("구비서류", hit.heading());

@@ -30,7 +30,7 @@ class AgentSessionTest {
     @Autowired AgentService agent;
 
     @BeforeEach
-    void skills() { store.run(null); }
+    void skills() { store.load(); }
 
     static JsonNode json(String s) throws Exception { return JSON.readTree(s); }
 

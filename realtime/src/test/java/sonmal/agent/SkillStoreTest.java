@@ -32,8 +32,8 @@ class SkillStoreTest {
 
     @Test
     void foldersAreRegisteredAndFirstVersionDeployed() {
-        store.run(null);
-        store.run(null); // 두 번 돌려도 같다
+        store.load();
+        store.load(); // 두 번 돌려도 같다
         assertEquals("1.0.0", store.deployedVersion("welfare-center").orElseThrow());
         assertEquals("0.3.0", store.deployedVersion("hospital").orElseThrow());
         assertEquals(1L, db.sql("SELECT count(*) FROM skill_version WHERE skill_id = 'welfare-center'").query(Long.class).single());
@@ -42,7 +42,7 @@ class SkillStoreTest {
 
     @Test
     void counterLookup() {
-        store.run(null);
+        store.load();
         JsonNode c = agent.counter("CC-003");
         assertEquals("welfare-center", c.get("skillId").asText());
         assertEquals("○○동 주민센터 3번 창구", c.get("name").asText());
@@ -53,7 +53,7 @@ class SkillStoreTest {
 
     @Test
     void vocabMatchesSpecShape() {
-        store.run(null);
+        store.load();
         JsonNode v = agent.vocab("welfare-center");
         assertEquals("1.0.0", v.get("version").asText());
         assertEquals(0.70, v.at("/thresholds/tauLow").asDouble());
@@ -72,11 +72,11 @@ class SkillStoreTest {
 
     @Test
     void sameVersionWithChangedFolderIsNotOverwritten(@TempDir Path tmp) throws Exception {
-        store.run(null);
+        store.load();
         Path dir = tmp.resolve("welfare-center");
         sonmal.agent.skill.SkillFolderTest.copy(Path.of("../skills/welfare-center"), dir);
         Files.writeString(dir.resolve("SKILL.md"), Files.readString(dir.resolve("SKILL.md")).replace("tauLow: 0.70", "tauLow: 0.50"));
-        new SkillStore(db, docs, tmp.toString()).run(null);
+        new SkillStore(db, docs, tmp.toString()).load();
         assertEquals(0.70, store.deployed("welfare-center").orElseThrow().at("/thresholds/tauLow").asDouble());
     }
 }

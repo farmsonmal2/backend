@@ -14,8 +14,7 @@ import java.util.stream.Stream;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.ApplicationArguments;
-import org.springframework.boot.ApplicationRunner;
+import org.springframework.beans.factory.InitializingBean;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,10 +22,10 @@ import sonmal.agent.docs.DocIndex;
 
 /**
  * Skill 버전 저장소. 버전은 고치지 않고 새로 만들고, 배포는 skill.deployed_version 포인터만 옮긴다.
- * 시작할 때 skills/ 폴더와 skills/counters.csv 를 DB에 반영한다.
+ * 시작할 때 skills/ 폴더와 skills/counters.csv 를 DB에 반영한다. 웹 서버가 접속을 받기 전에 끝난다 (빈 생성 중).
  */
 @Component
-public class SkillStore implements ApplicationRunner {
+public class SkillStore implements InitializingBean {
     private static final Logger log = LoggerFactory.getLogger(SkillStore.class);
     private static final ObjectMapper JSON = new ObjectMapper();
 
@@ -42,8 +41,12 @@ public class SkillStore implements ApplicationRunner {
     }
 
     @Override
+    public void afterPropertiesSet() {
+        load();
+    }
+
     @Transactional
-    public void run(ApplicationArguments args) {
+    public void load() {
         loadFolders();
         loadCounters();
     }
