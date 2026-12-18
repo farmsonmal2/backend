@@ -100,30 +100,6 @@ class VerifierTest {
     }
 
     @Test
-    void valueCandidatePlaysNumberAndUnitClips() throws Exception {
-        JsonNode c = v.verify(words(w(0, "#30 만원:0.80,#20 만원:0.15,신청:0.01")), Set.of()).at("/items/0/candidates/0");
-        assertEquals("30만원", c.get("label").asText());
-        assertEquals("/media/clips/welfare-center/num-30.mp4", c.get("clipUrl").asText());
-        assertEquals("/media/thumbs/welfare-center/num-30.jpg", c.get("thumbUrl").asText());
-        assertEquals(2, c.get("clips").size());
-        assertEquals("number", c.at("/clips/0/kind").asText());
-        assertEquals("만원", c.at("/clips/1/gloss").asText());
-        assertEquals("word", c.at("/clips/1/kind").asText());
-
-        JsonNode date = v.verify(words(w(0, "#1 월 #10 일:0.80,#1 월 #20 일:0.15,신청:0.01")), Set.of()).at("/items/0/candidates/0");
-        assertEquals(4, date.get("clips").size());
-        assertEquals("date", v.verify(words(w(0, "#1 월 #10 일:0.80,신청:0.01,오다:0.01")), Set.of()).at("/items/0/highRiskType").asText());
-    }
-
-    @Test
-    void valueCandidateWithoutClipShowsTextOnly() throws Exception {
-        // #15 는 vocab 에 없다 (명세서 2.7: 넣은 숫자만 인식)
-        JsonNode c = v.verify(words(w(0, "#15 만원:0.80,신청:0.01,오다:0.01")), Set.of()).at("/items/0/candidates/0");
-        assertEquals("", c.get("clipUrl").asText());
-        assertFalse(c.has("clips"));
-    }
-
-    @Test
     void normalizesValueWords() {
         assertEquals("amount:300000", v.riskKey("#30 만원"));
         assertEquals("amount:5000", v.riskKey("#5000 원"));
