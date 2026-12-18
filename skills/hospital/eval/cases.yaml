@@ -1,7 +1,13 @@
+# 시연 시나리오 9~10 (병원)
 cases:
-  - id: register-01
+  - id: s9-register
     input:
-      glosses: [접수, 오다]
+      glosses: [안녕하세요, 접수, 원하다]
     expect:
       keyWords: [접수]
       intent: register_visit
+  - id: s10-thanks
+    input:
+      glosses: [감사]
+    expect:
+      keyWords: [감사]

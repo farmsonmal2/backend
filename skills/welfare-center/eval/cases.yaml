@@ -1,26 +1,42 @@
+# 시연 시나리오 1~7 (주민센터)
 cases:
-  - id: pension-01
+  - id: s1-pension-consult
     input:
-      glosses: [장애인연금, 신청, 오다]
+      glosses: [안녕하세요, 장애인연금, 상담, 오다]
     expect:
-      keyWords: [장애인연금, 신청]
-      intent: apply_disability_pension
-  - id: allowance-01
-    input:
-      glosses: [장애수당, 신청, 오다]
-    expect:
-      keyWords: [장애수당, 신청]
-      intent: apply_disability_allowance
-  - id: pension-07
+      keyWords: [장애인연금, 상담]
+  - id: s1-pension-confirm
     input:
       words:
-        - { i: 0, top3: [{ gloss: 장애인연금, score: 0.51 }, { gloss: 장애수당, score: 0.44 }, { gloss: 신청, score: 0.03 }], startMs: 0, endMs: 900 }
+        - { i: 0, top3: [{ gloss: 장애인연금, score: 0.61 }, { gloss: 장애수당, score: 0.30 }, { gloss: 상담, score: 0.04 }], startMs: 0, endMs: 900 }
+        - { i: 1, top3: [{ gloss: 상담, score: 0.92 }, { gloss: 신청, score: 0.04 }, { gloss: 오다, score: 0.01 }], startMs: 900, endMs: 1700 }
+        - { i: 2, top3: [{ gloss: 오다, score: 0.88 }, { gloss: 받다, score: 0.05 }, { gloss: 원하다, score: 0.02 }], startMs: 1700, endMs: 2400 }
     expect:
       decision: confirm
       highRisk: [장애인연금]
-  - id: low-all-01
+  - id: s2-allowance
+    input:
+      glosses: [장애수당, 받다, 원하다]
+    expect:
+      keyWords: [장애수당]
+  - id: s3-how-apply
+    input:
+      glosses: [신청, 어떻게]
+    expect:
+      keyWords: [신청]
+  - id: s4-how-much
+    input:
+      glosses: [장애인연금, 얼마, 받다]
+    expect:
+      keyWords: [장애인연금]
+  - id: s6-unclear
     input:
       words:
-        - { i: 0, top3: [{ gloss: 신청, score: 0.30 }, { gloss: 오다, score: 0.20 }, { gloss: 장애수당, score: 0.10 }], startMs: 0, endMs: 900 }
+        - { i: 0, top3: [{ gloss: 받다, score: 0.30 }, { gloss: 원하다, score: 0.25 }, { gloss: 오다, score: 0.10 }], startMs: 0, endMs: 900 }
     expect:
       decision: retry
+  - id: s7-thanks
+    input:
+      glosses: [감사]
+    expect:
+      keyWords: [감사]

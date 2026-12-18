@@ -26,7 +26,7 @@ public class SkillFolderTest {
         assertEquals("benefit", pension.get("highRiskType").asText());
         assertEquals(0, pension.get("modelIndex").asInt());
         assertEquals("장애수당", pension.get("confusable").get(0).asText());
-        assertFalse(c.get("vocab").get(4).has("modelIndex"), "신분증은 말하기 전용");
+        assertFalse(byGloss(c, "신분증").has("modelIndex"), "신분증은 말하기 전용");
         assertTrue(c.get("docs").has("docs/disability-pension.md"));
         assertEquals("welfare.search", c.at("/tools/allow/0/tool").asText());
         assertEquals("standard", c.at("/policy/confirm/mode").asText());
@@ -61,6 +61,11 @@ public class SkillFolderTest {
         assertTrue(all.contains("clipSource"), all);
         assertTrue(all.contains("confusable '없는단어'"), all);
         assertTrue(all.contains("triggerGloss '장애수당'"), all);
+    }
+
+    public static JsonNode byGloss(JsonNode content, String gloss) {
+        for (JsonNode v : content.get("vocab")) if (v.get("gloss").asText().equals(gloss)) return v;
+        throw new AssertionError("vocab 에 없음: " + gloss);
     }
 
     public static void copy(Path from, Path to) throws IOException {

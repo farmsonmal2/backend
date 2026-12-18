@@ -33,6 +33,7 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	inputs.dir('../skills') // Skill 폴더가 바뀌면 테스트를 다시 돈다
 }
 
 // 에이전트 서버 흉내 (:8081). 개발 중 프론트·실시간이 같이 쓴다.

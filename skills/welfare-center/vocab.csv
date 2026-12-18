@@ -3,6 +3,15 @@ gloss,label,highRiskType,modelIndex,clipFile,thumbFile,durationMs,confusable,cli
 장애수당,장애수당,benefit,1,disability-allowance.mp4,disability-allowance.jpg,1400,장애인연금,nikl
 신청,신청,,2,apply.mp4,apply.jpg,1100,,nikl
 오다,왔어요,,3,come.mp4,come.jpg,900,,nikl
+안녕하세요,안녕하세요,,4,hello.mp4,hello.jpg,1200,,nikl
+상담,상담,,5,consult.mp4,consult.jpg,1100,,nikl
+받다,받다,,6,receive.mp4,receive.jpg,900,,nikl
+원하다,원하다,,7,want.mp4,want.jpg,900,,nikl
+어떻게,어떻게,,9,how.mp4,how.jpg,900,,nikl
+얼마,얼마,,10,how-much.mp4,how-much.jpg,900,,nikl
+맞다,맞아요,,11,right.mp4,right.jpg,800,모르다,nikl
+모르다,몰라요,,12,dont-know.mp4,dont-know.jpg,900,맞다,nikl
+감사,감사합니다,,13,thanks.mp4,thanks.jpg,1000,,nikl
 신분증,신분증,,,id-card.mp4,id-card.jpg,1400,,nikl
 통장,통장,,,bankbook.mp4,bankbook.jpg,1200,,nikl
 사본,사본,,,copy.mp4,copy.jpg,1100,,nikl

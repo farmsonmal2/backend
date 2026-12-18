@@ -61,7 +61,7 @@ class SkillStoreTest {
         assertEquals(0, pension.get("modelIndex").asInt());
         assertEquals("/media/clips/welfare-center/disability-pension.mp4", pension.get("clipUrl").asText());
         assertEquals("장애수당", pension.at("/confusable/0").asText());
-        JsonNode idCard = v.at("/vocab/4");
+        JsonNode idCard = sonmal.agent.skill.SkillFolderTest.byGloss(v, "신분증");
         assertFalse(idCard.has("modelIndex"), "말하기 전용 단어는 키를 생략 (명세서 0장)");
         assertFalse(idCard.has("highRiskType"));
         assertTrue(v.get("fingerspell").isObject());
