@@ -1,0 +1,3 @@
+types:
+  amount: { from: number_unit, units: [원, 만원] }
+  date:   { from: number_unit, units: [년, 월, 일] }

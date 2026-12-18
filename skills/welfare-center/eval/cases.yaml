@@ -1,0 +1,26 @@
+cases:
+  - id: pension-01
+    input:
+      glosses: [장애인연금, 신청, 오다]
+    expect:
+      keyWords: [장애인연금, 신청]
+      intent: apply_disability_pension
+  - id: allowance-01
+    input:
+      glosses: [장애수당, 신청, 오다]
+    expect:
+      keyWords: [장애수당, 신청]
+      intent: apply_disability_allowance
+  - id: pension-07
+    input:
+      words:
+        - { i: 0, top3: [{ gloss: 장애인연금, score: 0.51 }, { gloss: 장애수당, score: 0.44 }, { gloss: 신청, score: 0.03 }], startMs: 0, endMs: 900 }
+    expect:
+      decision: confirm
+      highRisk: [장애인연금]
+  - id: low-all-01
+    input:
+      words:
+        - { i: 0, top3: [{ gloss: 신청, score: 0.30 }, { gloss: 오다, score: 0.20 }, { gloss: 장애수당, score: 0.10 }], startMs: 0, endMs: 900 }
+    expect:
+      decision: retry

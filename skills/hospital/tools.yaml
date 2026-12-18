@@ -1,0 +1,3 @@
+allow:
+  - tool: docs.search
+    maxCallsPerSession: 10

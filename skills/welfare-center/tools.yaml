@@ -1,0 +1,7 @@
+allow:
+  - tool: welfare.search
+    maxCallsPerSession: 5
+  - tool: welfare.detail
+    maxCallsPerSession: 5
+  - tool: docs.search
+    maxCallsPerSession: 10

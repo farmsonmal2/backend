@@ -1,0 +1,9 @@
+confirm:
+  mode: standard
+  timeoutMs: 15000
+  maxQueue: 3
+fallback:
+  generator: [vllm-sonmal-ko, gloss-join]
+  recognizer: [onnx-word-v3, replay]
+handoff:
+  afterFailedConfirms: 2

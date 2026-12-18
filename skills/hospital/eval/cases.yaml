@@ -1,0 +1,7 @@
+cases:
+  - id: register-01
+    input:
+      glosses: [접수, 오다]
+    expect:
+      keyWords: [접수]
+      intent: register_visit
