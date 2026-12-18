@@ -47,7 +47,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-404"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
     }
@@ -261,6 +261,55 @@ class GatewayTest {
         assertTrue(realtime.push(sid, "officer", "journal.ready", journal));
         assertEquals("journal.ready", o.until("journal.ready").get("type").asText());
         assertFalse(realtime.push("S-20000101-0001", "officer", "journal.ready", journal));
+        o.ws.close();
+        t.ws.close();
+    }
+
+    void turn(String sid, int n, String glosses) throws Exception {
+        agent.turn(JSON.readTree("{\"sessionId\":\"%s\",\"turnId\":\"T-%d\",\"speaker\":\"deaf\",\"text\":\"전화 010-1234-5678\",\"glosses\":[%s],\"status\":\"delivered\"}".formatted(sid, n, glosses)));
+    }
+
+    @Test
+    void scenario3SendsAllowanceCardsOnce() throws Exception {
+        var o = officer("CC-101");
+        var t = tablet("CC-101");
+        t.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+        turn(sid, 1, "\"장애인연금\",\"상담\",\"오다\"");
+        turn(sid, 2, "\"장애수당\",\"받다\",\"원하다\"");
+        turn(sid, 3, "\"신청\",\"어떻게\"");
+        JsonNode p = o.until("doc.cards").get("payload");
+        assertEquals("T-3", p.get("turnId").asText(), "급여명만 나온 1·2번에서는 안 뜬다");
+        assertEquals("apply_disability_allowance", p.at("/intent/code").asText());
+        assertEquals("신분증", p.at("/cards/0/name").asText());
+        assertEquals("통장 사본", p.at("/cards/1/name").asText());
+        assertEquals("본인 명의", p.at("/cards/1/note").asText());
+        assertEquals("docs/disability-allowance.md#구비서류", p.at("/cards/1/sourceRef").asText());
+        turn(sid, 4, "\"신청\",\"어떻게\"");
+        assertEquals("전화 [전화번호]", db.sql("SELECT text FROM turn WHERE session_id = ? AND turn_id = 'T-4'").param(sid).query(String.class).single());
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        for (JsonNode n; !(n = o.next()).get("type").asText().equals("session.ended"); ) assertFalse(n.get("type").asText().equals("doc.cards"), "같은 의도는 한 번만");
+        o.ws.close();
+        t.ws.close();
+    }
+
+    @Test
+    void scenario9HospitalWelfareIsDeniedButCardsCome() throws Exception {
+        var o = officer("HP-001");
+        var t = tablet("HP-001");
+        t.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+        turn(sid, 1, "\"접수\",\"원하다\"");
+        JsonNode p = o.until("doc.cards").get("payload");
+        assertEquals("신분증", p.at("/cards/0/name").asText());
+        assertFalse(p.has("service"));
+        assertFalse(db.sql("SELECT allowed FROM audit_log WHERE session_id = ? AND action = 'tool:welfare.search'").param(sid).query(Boolean.class).single());
+        turn(sid, 2, "\"비염\",\"심하다\",\"오다\"");
+        assertEquals("이비인후과", o.until("doc.cards").at("/payload/cards/0/name").asText());
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        o.until("session.ended");
         o.ws.close();
         t.ws.close();
     }

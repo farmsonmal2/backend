@@ -5,20 +5,29 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
+import sonmal.agent.guide.DocGuide;
+import sonmal.agent.guide.IntentMatcher;
 import sonmal.agent.skill.SkillStore;
+import sonmal.agent.tools.ToolGateway;
 import sonmal.agent.verify.Verifier;
 
 /** AgentPort 구현 (명세서 4장). 메서드는 커밋마다 하나씩 채운다. */
 @Service
-public class AgentService {
+public class AgentService implements AgentPort {
+    private static final Logger log = LoggerFactory.getLogger(AgentService.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Set<String> OUTCOMES = Set.of("confirmed", "none_matched", "timeout");
     private final SkillStore skills;
@@ -26,12 +35,18 @@ public class AgentService {
 
     /** 진행 중인 상담. "이미 확인함"은 세션 동안만 필요해서 메모리에 둔다 (4.4). */
     record Live(String counterId, String skillId, String version, ObjectNode skill, Verifier verifier,
-                Set<String> confirmed, AtomicInteger confirmSeq, List<List<String>> deafGlosses) {}
+                Set<String> confirmed, AtomicInteger confirmSeq, List<List<String>> deafGlosses, Set<String> sentIntents) {}
 
     // shortcut: 서버를 다시 켜면 진행 중인 상담을 잃는다 (SESSION_NOT_FOUND). 필요하면 session·confirmation 테이블에서 복구한다.
     private final Map<String, Live> live = new ConcurrentHashMap<>();
 
-    AgentService(SkillStore skills, JdbcClient db) {
+    private final DocGuide docGuide;
+    private final ToolGateway tools;
+    private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
+
+    AgentService(SkillStore skills, JdbcClient db, DocGuide docGuide, ToolGateway tools) {
+        this.docGuide = docGuide;
+        this.tools = tools;
         this.skills = skills;
         this.db = db;
     }
@@ -85,7 +100,7 @@ public class AgentService {
             db.sql("INSERT INTO session (session_id, counter_id, skill_id, skill_version, device_type, started_at) VALUES (?, ?, ?, ?, ?, ?)")
                     .params(sid, counterId, skillId, version, deviceType, startedAt).update();
             s = new Live(counterId, skillId, version, skill, new Verifier(skill, startedAt.getYear()),
-                    ConcurrentHashMap.newKeySet(), new AtomicInteger(), new CopyOnWriteArrayList<>());
+                    ConcurrentHashMap.newKeySet(), new AtomicInteger(), new CopyOnWriteArrayList<>(), ConcurrentHashMap.newKeySet());
             live.put(sid, s);
         }
         ObjectNode out = JSON.createObjectNode().put("sessionId", sid);
@@ -126,6 +141,30 @@ public class AgentService {
         return JSON.createObjectNode().put("confirmId", confirmId).put("needsReview", needsReview);
     }
 
+    /** 4.7 전달된 문장·발화. 가려서 저장하고 바로 돌아온다. 농인 문장에서 의도가 잡히면 서류 카드는 뒤에서 만든다. */
+    public void turn(JsonNode req) {
+        String sid = text(req, "sessionId"), turnId = text(req, "turnId"), speaker = text(req, "speaker"), text = text(req, "text");
+        if (!Set.of("deaf", "officer").contains(speaker)) throw bad("speaker 는 deaf, officer 중 하나예요.");
+        Live s = session(sid);
+        List<String> glosses = new ArrayList<>();
+        req.path("glosses").forEach(g -> glosses.add(g.asText()));
+        int added = db.sql("INSERT INTO turn (session_id, turn_id, speaker, text, glosses, status) VALUES (?, ?, ?, ?, ?::jsonb, ?) ON CONFLICT DO NOTHING")
+                .params(sid, turnId, speaker, Masking.mask(text), glosses.isEmpty() ? null : JSON.valueToTree(Masking.maskGlosses(glosses)).toString(),
+                        req.path("status").asText(null)).update();
+        if (added == 0 || !speaker.equals("deaf")) return; // 같은 turn 이 다시 오면 한 번만 처리
+        s.deafGlosses.add(glosses);
+        if (!s.skill.path("features").toString().contains("\"doc-guide\"")) return;
+        IntentMatcher.match(s.skill.path("intents"), List.copyOf(s.deafGlosses))
+                .filter(it -> s.sentIntents.add(it.get("code").asText())) // 같은 의도는 상담마다 한 번 (8.2)
+                .ifPresent(it -> background.submit(() -> {
+                    try {
+                        docGuide.guide(sid, turnId, s.skill, it);
+                    } catch (RuntimeException e) {
+                        log.warn("{} 서류 카드 실패", sid, e);
+                    }
+                }));
+    }
+
     /** 4.8 상담 종료 기록. 상담일지는 이어지는 커밋에서 이 뒤에 비동기로 만든다. */
     public void endSession(String sid, JsonNode req) {
         String reason = text(req, "reason");
@@ -139,6 +178,7 @@ public class AgentService {
                 .params(endedAt, reason, sid).update();
         if (n == 0) throw new AgentException("SESSION_NOT_FOUND", "없거나 이미 끝난 상담이에요: " + sid, false);
         live.remove(sid);
+        tools.forget(sid);
     }
 
     Live session(String sid) {
