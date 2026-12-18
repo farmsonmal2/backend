@@ -112,12 +112,21 @@ public class GatewayHandler extends TextWebSocketHandler {
         this.agent = agent;
         this.llm = llm;
         this.verifyLimit = java.time.Duration.ofMillis(verifyTimeoutMs);
-        this.model = new WordModel(Path.of(modelDir));
+        this.model = loadModel(Path.of(modelDir).toAbsolutePath().normalize());
         log.info("word model {} loaded from {} ({} labels)", model.version, modelDir, model.labels.size());
         for (String e : deviceTokens.split(",")) {
             String[] p = e.trim().split(":", 3);
             if (p.length == 3) tokens.put(p[0] + ":" + p[1], p[2]);
         }
+    }
+
+    // 테스트는 Spring 컨텍스트를 여러 개 띄운다. 컨텍스트마다 ORT 세션을 만들면 Windows 에서 다음 Tomcat listen 이 WSAEFAULT 로 깨져서 JVM 에 하나만 둔다
+    private static final Map<Path, WordModel> MODELS = new HashMap<>();
+
+    private static synchronized WordModel loadModel(Path dir) throws Exception {
+        WordModel m = MODELS.get(dir);
+        if (m == null) MODELS.put(dir, m = new WordModel(dir));
+        return m;
     }
 
     @Override
