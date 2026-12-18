@@ -32,6 +32,7 @@ public class ToolGateway {
     }
 
     /**
+     * @param sessionId 상담 중이 아닌 MCP 호출이면 null
      * @param skill Skill 버전 content
      * @param work  실제 호출. 결과에 items 배열이 있으면 그 길이가 resultCount
      */
@@ -42,7 +43,8 @@ public class ToolGateway {
             audit(sessionId, skillId, tool, false, args, 0, 0, "not_allowed");
             throw new AgentException("TOOL_NOT_ALLOWED", skillId + " 에서 " + tool + " 은 쓸 수 없어요.", false);
         }
-        int n = calls.computeIfAbsent(sessionId + "|" + tool, k -> new AtomicInteger()).incrementAndGet();
+        // shortcut: 상담 밖(MCP) 호출은 횟수를 세지 않는다. 키를 외부에 나눠 주면 복지 API 하루 한도를 지킬 제한을 넣는다.
+        int n = sessionId == null ? 0 : calls.computeIfAbsent(sessionId + "|" + tool, k -> new AtomicInteger()).incrementAndGet();
         if (n > rule.path("maxCallsPerSession").asInt(Integer.MAX_VALUE)) {
             audit(sessionId, skillId, tool, false, args, 0, 0, "max_calls");
             throw new AgentException("TOOL_NOT_ALLOWED", tool + " 호출 횟수를 넘었어요 (세션당 " + rule.get("maxCallsPerSession").asInt() + "번).", false);
@@ -73,7 +75,7 @@ public class ToolGateway {
     private void audit(String sessionId, String skillId, String tool, boolean allowed, JsonNode args, long ms, int count, String reason) {
         ObjectNode d = JSON.createObjectNode().put("args", Masking.mask(args.toString())).put("durationMs", ms).put("resultCount", count);
         if (reason != null) d.put("reason", reason);
-        db.sql("INSERT INTO audit_log (actor, action, session_id, skill_id, allowed, detail) VALUES ('agent', ?, ?, ?, ?, ?::jsonb)")
-                .params("tool:" + tool, sessionId, skillId, allowed, d.toString()).update();
+        db.sql("INSERT INTO audit_log (actor, action, session_id, skill_id, allowed, detail) VALUES (?, ?, ?, ?, ?, ?::jsonb)")
+                .params(sessionId == null ? "mcp" : "agent", "tool:" + tool, sessionId, skillId, allowed, d.toString()).update();
     }
 }
