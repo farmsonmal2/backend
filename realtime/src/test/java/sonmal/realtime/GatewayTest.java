@@ -358,11 +358,10 @@ class GatewayTest {
     /** 손목 (x, 0.5) 한 개짜리 kp.frame payload. low=true 면 손목이 엉덩이보다 아래. */
     static String kp(long ts, boolean hands, double x, boolean low) {
         var pose = new double[75];
-        pose[15 * 3 + 1] = pose[16 * 3 + 1] = low ? 0.9 : 0.4;
         pose[23 * 3 + 1] = pose[24 * 3 + 1] = 0.6;
         var lh = new double[63];
         lh[0] = x;
-        lh[1] = 0.5;
+        lh[1] = low ? 0.9 : 0.5;
         return "{\"frameId\":0,\"captureTs\":%d,\"frameW\":1280,\"frameH\":720,\"handsVisible\":%b,%s\"pose\":%s}"
                 .formatted(ts, hands, hands ? "\"lh\":" + java.util.Arrays.toString(lh) + "," : "", java.util.Arrays.toString(pose));
     }

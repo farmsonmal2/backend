@@ -200,9 +200,9 @@ public class GatewayHandler extends TextWebSocketHandler {
             error(c, "BAD_MESSAGE", "kp.frame 형식이 달라요.", false, refSeq);
             return;
         }
-        List<Segmenter.Word> sentence = s.seg.push(f);
-        if (sentence != null && !sentence.isEmpty()) {
-            log.info("sentence in {}: {} words", s.id, sentence.size());
+        Segmenter.Step step = s.seg.push(f);
+        if (step != null && step.sentence() != null && !step.sentence().isEmpty()) {
+            log.info("sentence in {}: {} words", s.id, step.sentence().size());
             recogState(c.counter, s, "processing", f.handsVisible());
             // shortcut: 인식기를 붙이기 전이라 바로 idle 로 돌린다. 인식이 끝났을 때 idle 로 보내도록 옮긴다.
         }
@@ -222,9 +222,8 @@ public class GatewayHandler extends TextWebSocketHandler {
                 || !p.path("handsVisible").isBoolean()) return null;
         JsonNode lh = p.get("lh"), rh = p.get("rh"), pose = p.get("pose"), face = p.get("face");
         if (!sized(pose, 75) || (lh != null && !sized(lh, 63)) || (rh != null && !sized(rh, 63)) || (face != null && !sized(face, 120))) return null;
-        double hipY = (pose.get(23 * 3 + 1).asDouble() + pose.get(24 * 3 + 1).asDouble()) / 2;
-        boolean low = pose.get(15 * 3 + 1).asDouble() > hipY && pose.get(16 * 3 + 1).asDouble() > hipY;
-        return new Segmenter.Frame(p.get("captureTs").asLong(), p.get("handsVisible").asBoolean(), wrist(lh), wrist(rh), low);
+        double hipY = Math.max(pose.get(23 * 3 + 1).asDouble(), pose.get(24 * 3 + 1).asDouble());
+        return new Segmenter.Frame(p.get("captureTs").asLong(), p.get("handsVisible").asBoolean(), wrist(lh), wrist(rh), hipY);
     }
 
     private static boolean sized(JsonNode a, int n) { return a != null && a.isArray() && a.size() == n; }
