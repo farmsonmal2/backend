@@ -1,0 +1,59 @@
+{
+ "files": [
+  {
+   "file": "segmenter/신청__P04__01.kp.json",
+   "segments": [
+    {
+     "startMs": 231,
+     "endMs": 1419,
+     "nFrames": 37,
+     "sentence": 0
+    }
+   ]
+  },
+  {
+   "file": "segmenter/오다__P04__01.kp.json",
+   "segments": [
+    {
+     "startMs": 264,
+     "endMs": 1551,
+     "nFrames": 40,
+     "sentence": 0
+    }
+   ]
+  },
+  {
+   "file": "segmenter/장애수당__P04__01.kp.json",
+   "segments": [
+    {
+     "startMs": 231,
+     "endMs": 1188,
+     "nFrames": 30,
+     "sentence": 0
+    }
+   ]
+  },
+  {
+   "file": "segmenter/장애인연금__P04__01.kp.json",
+   "segments": [
+    {
+     "startMs": 231,
+     "endMs": 1155,
+     "nFrames": 29,
+     "sentence": 0
+    }
+   ]
+  },
+  {
+   "file": "segmenter/신청__P01__01.kp.json",
+   "segments": [
+    {
+     "startMs": 231,
+     "endMs": 1254,
+     "nFrames": 32,
+     "sentence": 0
+    }
+   ]
+  }
+ ]
+}

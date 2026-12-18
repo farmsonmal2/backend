@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<title>손말 device-web 점검·녹화</title>
+<style>
+  body { font: 14px/1.5 system-ui, sans-serif; margin: 16px; color: #1B2430; background: #EEF1EC; }
+  .row { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+  .stage { position: relative; width: 640px; height: 360px; background: #222; }
+  .stage video, .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; transform: scaleX(-1); }
+  fieldset { border: 1px solid #C9D0C8; margin: 0 0 12px; }
+  label { display: block; margin: 4px 0; }
+  #stats, #log, #expr { font-family: ui-monospace, monospace; font-size: 12px; white-space: pre-wrap; }
+  #log { max-height: 200px; overflow: auto; background: #fff; padding: 6px; }
+  textarea { width: 100%; font-family: ui-monospace, monospace; }
+  button { min-height: 32px; }
+  .hint { color: #4C5A55; font-size: 12px; }
+</style>
+</head>
+<body>
+<h1>손말 device-web 점검·녹화</h1>
+<div class="row">
+  <div>
+    <div class="stage"><video id="video" muted playsinline></video><canvas id="overlay" width="640" height="360"></canvas></div>
+    <div id="stats">-</div>
+    <div id="expr">expr: -</div>
+    <p class="hint">미리 보기는 거울 반전, 좌표는 원본 기준. 오른손만 들었을 때 <b>R</b>(파랑)로 잡혀야 합니다. 반대면 "손 좌우 바꿈"을 끄세요.<br/>
+      노란 점·번호 = face40 (번호는 indices 배열 위치 0~39).<br/>
+      expr = 손을 내린 상태 약 2초 뒤부터 나옵니다 (기준선). 눈썹을 올리면 browUp +, 고개를 저으면 headYaw가 ±로 흔들려야 합니다.</p>
+  </div>
+  <div style="width: 420px">
+    <fieldset><legend>카메라</legend>
+      <label>실행 <select id="thread"><option value="auto">auto (worker 우선)</option><option value="worker">worker</option><option value="main">main</option></select></label>
+      <label>Pose <select id="pose"><option>lite</option><option>full</option></select></label>
+      <label><input type="checkbox" id="swap" checked /> 손 좌우 바꿈 (swapHandedness)</label>
+      <label><input type="checkbox" id="faceIdx" checked /> face40 번호 표시</label>
+      <button id="camStart">시작</button> <button id="camStop">정지</button>
+    </fieldset>
+    <fieldset><legend>녹화 (.kp.json)</legend>
+      <label>kind <select id="kind"><option>word</option><option>sentence</option></select></label>
+      <label>mood (문장 유형 정답) <select id="mood"><option value="">(없음)</option><option>statement</option><option>question</option><option>negation</option><option>negQuestion</option></select>
+        <span class="hint">그 표정으로 수어하세요. 같은 문장을 유형별로 각각 녹화</span></label>
+      <label>glosses (쉼표) <input id="glosses" value="장애인연금" style="width: 100%" /></label>
+      <label>시나리오 이름 (sentence, 선택) <input id="scenario" placeholder="pension-apply" /></label>
+      <label>signer <input id="signer" value="P01" size="5" /></label>
+      <label><input type="checkbox" id="consent" /> 촬영 동의 받음</label>
+      <label>회차 <input id="take" type="number" min="1" value="1" style="width: 60px" /> <span class="hint">(gloss·signer별 자동 증가)</span></label>
+      <button id="recStart">● 녹화</button> <button id="recStop">■ 끝</button>
+      <label>segments (확인·수정 후 저장)</label>
+      <textarea id="segments" rows="6"></textarea>
+      <button id="save">저장 (다운로드)</button>
+    </fieldset>
+    <fieldset><legend>재생 (ReplaySource)</legend>
+      <input type="file" id="replayFile" accept=".json" /> <button id="replayStop">정지</button>
+    </fieldset>
+    <fieldset><legend>마이크</legend>
+      <button id="micStart">녹음</button> <button id="micStop">끝 + 16kHz 재생</button>
+    </fieldset>
+    <div id="log"></div>
+  </div>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
+</html>

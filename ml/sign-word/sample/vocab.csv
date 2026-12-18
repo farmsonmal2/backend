@@ -1,0 +1,6 @@
+gloss,label,highRiskType,modelIndex,clipFile,thumbFile,durationMs,confusable,clipSource
+장애인연금,장애인연금,benefit,0,disability-pension.mp4,disability-pension.jpg,1500,장애수당,self
+장애수당,장애수당,benefit,1,disability-allowance.mp4,disability-allowance.jpg,1400,장애인연금,self
+신청,신청,,2,apply.mp4,apply.jpg,1100,,self
+오다,왔어요,,3,come.mp4,come.jpg,900,가다,self
+신분증,신분증,,,id-card.mp4,id-card.jpg,1400,,self

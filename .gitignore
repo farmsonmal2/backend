@@ -2,3 +2,13 @@ node_modules/
 .env
 .idea/
 .omc/
+
+# device (지예)
+dist/
+.venv/
+__pycache__/
+packages/device-web/public/mediapipe/
+data/recordings/*.kp.json
+*.npy
+models/**/model.pt
+dist-dev/

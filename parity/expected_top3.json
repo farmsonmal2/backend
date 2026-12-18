@@ -1,0 +1,26 @@
+{
+ "model": "v0",
+ "segmentIndex": 0,
+ "segment": {
+  "gloss": "신청",
+  "startMs": 99,
+  "endMs": 1386
+ },
+ "top3": [
+  {
+   "index": 2,
+   "gloss": "신청",
+   "score": 0.3108
+  },
+  {
+   "index": 3,
+   "gloss": "오다",
+   "score": 0.2872
+  },
+  {
+   "index": 0,
+   "gloss": "장애인연금",
+   "score": 0.2079
+  }
+ ]
+}
