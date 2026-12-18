@@ -1,6 +1,46 @@
 {
  "files": [
   {
+   "file": "segmenter/문장턴1__P01__01.kp.json",
+   "segments": [
+    {
+     "startMs": 600,
+     "endMs": 1067,
+     "nFrames": 15,
+     "sentence": 0
+    },
+    {
+     "startMs": 1467,
+     "endMs": 2867,
+     "nFrames": 43,
+     "sentence": 0
+    },
+    {
+     "startMs": 3601,
+     "endMs": 5201,
+     "nFrames": 49,
+     "sentence": 0
+    },
+    {
+     "startMs": 6201,
+     "endMs": 6868,
+     "nFrames": 21,
+     "sentence": 0
+    }
+   ]
+  },
+  {
+   "file": "segmenter/신청__P01__01.kp.json",
+   "segments": [
+    {
+     "startMs": 231,
+     "endMs": 1254,
+     "nFrames": 32,
+     "sentence": 0
+    }
+   ]
+  },
+  {
    "file": "segmenter/신청__P04__01.kp.json",
    "segments": [
     {
@@ -40,17 +80,6 @@
      "startMs": 231,
      "endMs": 1155,
      "nFrames": 29,
-     "sentence": 0
-    }
-   ]
-  },
-  {
-   "file": "segmenter/신청__P01__01.kp.json",
-   "segments": [
-    {
-     "startMs": 231,
-     "endMs": 1254,
-     "nFrames": 32,
      "sentence": 0
     }
    ]

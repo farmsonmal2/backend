@@ -7,6 +7,8 @@
   - 단어 시작: 단어 밖에서 손이 보이고 이동량 ≥ 0.004인 첫 프레임.
   - 단어 끝(정지): 단어 안에서 이동량 < 0.004(또는 None인데 손은 보임)인 상태가 시작된 프레임부터
     300ms 이상 이어지면 → 단어 끝 = 정지가 시작되기 직전 프레임.
+  - 단어 끝(손 내림): 단어 안에서 손이 안 보이거나 손목이 전부 골반 아래인 상태가 300ms 이어짐
+    → 단어 끝 = 그 상태가 시작되기 직전 프레임 (명세서 7.1, Java Segmenter와 같음). 300ms 미만 끊김은 단어 진행.
   - 문장 끝: 손이 안 보이는 프레임이 1.0초 이어짐, 또는 보이는 손목이 전부 골반(pose 23·24 y 중 큰 값)보다
     아래인 상태가 1.0초 이어짐 → 진행 중인 단어는 그 상태가 시작되기 직전 프레임에서 끝.
   - 단어 8개가 되면 문장 끝.
@@ -19,6 +21,7 @@ import math
 
 MOVE_TH = 0.004
 STILL_MS = 300
+WORD_GAP_MS = 300
 SENT_GAP_MS = 1000
 MIN_FRAMES = 8
 MAX_WORDS = 8
@@ -89,6 +92,9 @@ def segment(frames: list[dict]) -> list[dict]:
         if resting:
             if rest_i is None:
                 rest_i = i
+            # 단어 사이에 손을 잠깐 내려도 단어를 닫음 (Java Segmenter와 같은 줄, 명세서 7.1)
+            if in_word and t - fr[rest_i]["captureTs"] >= WORD_GAP_MS:
+                close_word(max(rest_i - 1, w_start_i))
             if t - fr[rest_i]["captureTs"] >= SENT_GAP_MS:
                 if in_word:
                     close_word(max(rest_i - 1, w_start_i))

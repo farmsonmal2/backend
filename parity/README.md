@@ -21,7 +21,7 @@ cd ml/sign-word
 
 | 파일 | 내용 | Java에서 확인할 것 |
 |---|---|---|
-| `segmenter/*.kp.json` | 녹화 파일 5개 | — |
+| `segmenter/*.kp.json` | 녹화 파일 6개 (`문장턴1__P01__01`: 단어 사이 손 내림 → 단어 끝 규칙 확인용, 시나리오 영상에서 뽑은 좌표) | — |
 | `segmenter_expected.json` | 파일별 분할기 구간 `{startMs, endMs, nFrames, sentence}` (첫 프레임 기준, 구간 첫·마지막 프레임 시각) | 구간 개수·시각·문장 번호 동일 |
 
 ```sh
