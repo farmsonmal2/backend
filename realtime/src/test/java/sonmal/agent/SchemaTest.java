@@ -26,6 +26,7 @@ class SchemaTest {
                 .query(Long.class).single();
         assertEquals(13, tables);
         assertEquals("vector", db.sql("SELECT extname FROM pg_extension WHERE extname = 'vector'").query(String.class).single());
+        assertEquals(1L, db.sql("SELECT count(*) FROM information_schema.columns WHERE table_name = 'patch' AND column_name = 'created_at'").query(Long.class).single());
     }
 
     @Test

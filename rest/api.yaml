@@ -1,0 +1,82 @@
+openapi: 3.1.0
+info:
+  title: 손말 화면용 REST (명세서 v1.1 5장, 12.6)
+  version: 1.1.0
+  description: |
+    공무원 웹·관리 웹 → 에이전트. 실시간 서버와 같은 앱(:8080)의 /api 아래.
+    공무원 웹은 X-Device-Token, 관리 웹은 Authorization: Bearer {JWT}. 오류 본문은 ErrorBody.
+    빠진 선택 필드는 null 이 아니라 키를 생략한다.
+servers:
+  - url: https://{host}
+
+paths:
+  /api/admin/patches/{patchId}:
+    get:
+      summary: 12.6 패치 내용과 Eval 결과 (관리 웹 개선 제안 승인 화면)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: patchId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 패치
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Patch' }
+              example:
+                patchId: PT-0031
+                skillId: welfare-center
+                baseVersion: 1.0.0
+                fromFeedback: FB-0112
+                feedbackText: 이 창구는 주거급여 문의도 많아. 그리고 장애수당이랑 장애인연금 자꼬 헷갈려.
+                createdAt: '2026-12-17T14:12:30+09:00'
+                status: ready
+                changes:
+                  - { op: vocab.confusable.add, gloss: 장애수당, value: 장애인연금 }
+                evalCases:
+                  - { id: auto-0112-1, input: { words: [{ i: 0, top3: [{ gloss: 장애수당, score: 0.55 }, { gloss: 장애인연금, score: 0.40 }, { gloss: 연금, score: 0.02 }], startMs: 0, endMs: 900 }] }, expect: { decision: confirm, highRisk: [장애수당] } }
+                evalRun: { runId: EV-0015, status: passed, accuracy: 0.90, highRiskRecall: 1.0 }
+                needs: [{ type: clip_and_recording, gloss: 주거급여, reason: vocab에 없는 수어 단어라 클립과 학습 녹화가 필요 }]
+                review: [admin]
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+components:
+  securitySchemes:
+    adminJwt: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  responses:
+    Error:
+      description: ErrorBody
+      content:
+        application/json:
+          schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' }
+
+  schemas:
+    Patch:
+      type: object
+      additionalProperties: false
+      required: [patchId, skillId, baseVersion, fromFeedback, status, changes, evalCases, needs, review]
+      properties:
+        patchId: { type: string }
+        skillId: { type: string }
+        baseVersion: { type: string, description: 패치를 만든 기준 버전 }
+        fromFeedback: { type: string }
+        feedbackText: { type: string, description: 선택. 공무원이 쓴 제안 원문 (가린 뒤). 승인 화면 "받은 제안" 칸 }
+        createdAt: { type: string, format: date-time, description: 선택. 패치를 만든 시각 (ISO 8601) }
+        status: { $ref: '../contracts/ws/common.schema.json#/$defs/PatchStatus' }
+        changes:
+          type: array
+          items: { type: object, required: [op], properties: { op: { type: string } } }
+        evalCases: { type: array, items: { type: object }, description: 자동 생성 문항 (8.5 형식) }
+        evalRun:
+          type: object
+          required: [runId, status]
+          properties:
+            runId: { type: string }
+            status: { $ref: '../contracts/ws/common.schema.json#/$defs/EvalStatus' }
+            accuracy: { type: number }
+            highRiskRecall: { type: number }
+        needs: { type: array, items: { type: object }, description: 사람이 해야 할 일. 없으면 빈 배열 }
+        review:
+          type: array
+          items: { enum: [admin, interpreter] }
