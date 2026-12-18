@@ -1,0 +1,137 @@
+package sonmal.agent.skill;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Stream;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.annotation.Transactional;
+
+/**
+ * Skill 버전 저장소. 버전은 고치지 않고 새로 만들고, 배포는 skill.deployed_version 포인터만 옮긴다.
+ * 시작할 때 skills/ 폴더와 skills/counters.csv 를 DB에 반영한다.
+ */
+@Component
+public class SkillStore implements ApplicationRunner {
+    private static final Logger log = LoggerFactory.getLogger(SkillStore.class);
+    private static final ObjectMapper JSON = new ObjectMapper();
+
+    private final JdbcClient db;
+    private final Path dir;
+    private final Map<String, ObjectNode> versions = new ConcurrentHashMap<>(); // "skillId@version" → content (버전은 불변이라 캐시해도 됨)
+
+    public SkillStore(JdbcClient db, @Value("${sonmal.skills-dir:../skills}") String dir) {
+        this.db = db;
+        this.dir = Path.of(dir);
+    }
+
+    @Override
+    @Transactional
+    public void run(ApplicationArguments args) {
+        loadFolders();
+        loadCounters();
+    }
+
+    /** 폴더마다 SKILL.md 의 version 을 등록. 형식이 틀린 Skill 만 건너뛴다. */
+    void loadFolders() {
+        try (Stream<Path> s = Files.list(dir)) {
+            for (Path p : s.filter(p -> Files.isRegularFile(p.resolve("SKILL.md"))).sorted().toList()) {
+                try {
+                    register(SkillFolder.read(p));
+                } catch (SkillFormatException e) {
+                    log.error("{}", e.getMessage());
+                }
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException("skills 폴더를 읽을 수 없어요: " + dir.toAbsolutePath(), e);
+        }
+    }
+
+    private void register(ObjectNode c) {
+        String id = c.get("skillId").asText(), version = c.get("version").asText();
+        db.sql("INSERT INTO skill (skill_id, name) VALUES (?, ?) ON CONFLICT (skill_id) DO UPDATE SET name = EXCLUDED.name")
+                .params(id, c.get("name").asText()).update();
+        Optional<String> stored = db.sql("SELECT content::text FROM skill_version WHERE skill_id = ? AND version = ?")
+                .params(id, version).query(String.class).optional();
+        if (stored.isPresent()) {
+            if (!read(stored.get()).equals(c)) log.warn("Skill {} {} 폴더 내용이 DB와 달라요. 반영하려면 SKILL.md 의 version 을 올리세요.", id, version);
+            return;
+        }
+        db.sql("INSERT INTO skill_version (skill_id, version, status, content, origin) VALUES (?, ?, 'draft', ?::jsonb, 'folder')")
+                .params(id, version, c.toString()).update();
+        log.info("Skill {} {} 등록", id, version);
+        // shortcut: 배포된 버전이 하나도 없는 Skill 은 폴더 버전을 Eval 없이 바로 배포한다 (첫 기동용). 이후 배포는 Eval 게이트를 거친다.
+        if (deployedVersion(id).isEmpty()) {
+            db.sql("UPDATE skill_version SET status = 'deployed' WHERE skill_id = ? AND version = ?").params(id, version).update();
+            db.sql("UPDATE skill SET deployed_version = ? WHERE skill_id = ?").params(version, id).update();
+            log.info("Skill {} {} 첫 배포", id, version);
+        }
+    }
+
+    /** counters.csv: counterId,name,skillId. 없는 Skill 을 가리키면 그 줄만 건너뛴다. */
+    void loadCounters() {
+        Path f = dir.resolve("counters.csv");
+        if (!Files.exists(f)) return;
+        try {
+            for (String line : Files.readAllLines(f).stream().skip(1).filter(l -> !l.isBlank()).toList()) {
+                String[] p = line.split(",", -1);
+                if (p.length != 3 || db.sql("SELECT 1 FROM skill WHERE skill_id = ?").param(p[2]).query(Integer.class).optional().isEmpty()) {
+                    log.error("counters.csv 줄을 건너뜀: {}", line);
+                    continue;
+                }
+                db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, ?) ON CONFLICT (counter_id) DO UPDATE SET name = EXCLUDED.name, skill_id = EXCLUDED.skill_id")
+                        .params(p[0], p[1], p[2]).update();
+            }
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+
+    public Optional<String> deployedVersion(String skillId) {
+        return db.sql("SELECT deployed_version FROM skill WHERE skill_id = ? AND deployed_version IS NOT NULL")
+                .param(skillId).query(String.class).optional();
+    }
+
+    public Optional<ObjectNode> content(String skillId, String version) {
+        String key = skillId + "@" + version;
+        ObjectNode cached = versions.get(key);
+        if (cached != null) return Optional.of(cached);
+        Optional<ObjectNode> c = db.sql("SELECT content::text FROM skill_version WHERE skill_id = ? AND version = ?")
+                .params(skillId, version).query(String.class).optional().map(SkillStore::read);
+        c.ifPresent(v -> versions.put(key, v));
+        return c;
+    }
+
+    /** 배포된 버전의 content. 배포된 버전이 없으면 비어 있음. */
+    public Optional<ObjectNode> deployed(String skillId) {
+        return deployedVersion(skillId).flatMap(v -> content(skillId, v));
+    }
+
+    public Optional<JsonNode> counter(String counterId) {
+        return db.sql("SELECT counter_id, name, skill_id, active FROM counter WHERE counter_id = ?").param(counterId)
+                .query((rs, n) -> (JsonNode) JSON.createObjectNode().put("counterId", rs.getString(1)).put("name", rs.getString(2))
+                        .put("skillId", rs.getString(3)).put("active", rs.getBoolean(4)))
+                .optional();
+    }
+
+    private static ObjectNode read(String json) {
+        try {
+            return (ObjectNode) JSON.readTree(json);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

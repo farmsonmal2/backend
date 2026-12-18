@@ -12,7 +12,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
-class SkillFolderTest {
+public class SkillFolderTest {
     static final Path SKILLS = Path.of("../skills");
 
     @Test
@@ -63,7 +63,7 @@ class SkillFolderTest {
         assertTrue(all.contains("triggerGloss '장애수당'"), all);
     }
 
-    static void copy(Path from, Path to) throws IOException {
+    public static void copy(Path from, Path to) throws IOException {
         try (var s = Files.walk(from)) {
             for (Path p : s.toList()) {
                 Path t = to.resolve(from.relativize(p).toString());
