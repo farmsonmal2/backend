@@ -13,8 +13,8 @@ paths:
   /api/sessions/{sessionId}/journal:
     get:
       summary: 5.2 상담일지 초안 (공무원 웹). journal.ready 를 받은 뒤 부른다
-      description: officer 토큰이고 토큰의 창구가 상담 창구와 같을 때만 열린다.
-      security: [{ deviceToken: [] }]
+      description: officer 토큰이고 토큰의 창구가 상담 창구와 같을 때만 열린다. 관리자 JWT 는 모두 열람하고 감사 로그에 남는다.
+      security: [{ deviceToken: [] }, { adminJwt: [] }]
       parameters:
         - { name: sessionId, in: path, required: true, schema: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' } }
       responses:
@@ -43,6 +43,117 @@ paths:
         '401': { $ref: '#/components/responses/Error' }
         '403': { $ref: '#/components/responses/Error' }
         '404': { description: SESSION_NOT_FOUND 또는 JOURNAL_NOT_READY, content: { application/json: { schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' } } } }
+  /api/admin/login:
+    post:
+      summary: 5.3 관리자 로그인
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [username, password], properties: { username: { type: string }, password: { type: string } } } } } }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Login' }
+              example: { accessToken: eyJhbGciOi..., expiresIn: 3600 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/skills:
+    get:
+      summary: 5.4 Skill 목록 (Skill 마다 가장 최근 버전)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/size' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkillPage' }
+              example: { items: [{ skillId: hospital, name: 병원 원무 창구, version: 0.3.0, deployState: blocked, counters: [HP-001], lastEval: { runId: EV-0013, passed: false, accuracy: 0.79, highRiskRecall: 0.92, finishedAt: '2026-12-17T11:40:00+09:00' } }], page: 0, size: 20, total: 1 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/eval-runs/{runId}:
+    get:
+      summary: 5.5 Eval 결과 (없는 runId 는 400)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: runId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EvalRun' }
+              example: { runId: EV-0014, skillId: welfare-center, version: 1.0.1, status: failed, criteria: { accuracyMin: 0.85, highRiskRecallMin: 1.0 }, metrics: { cases: 20, passedCases: 18, accuracy: 0.90, highRiskRecall: 0.95, p95LatencyMs: 1310 }, failures: [{ caseId: pension-07, expected: 장애수당, got: 장애인연금, reason: HIGH_RISK_MISSED }] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/confirmations:
+    get:
+      summary: 5.7 되묻기 기록 (최근 것부터, 결과가 나온 것만)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: query, schema: { type: string } }
+        - { name: outcome, in: query, schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ConfirmOutcome' } }
+        - { name: needsReview, in: query, schema: { type: boolean } }
+        - { name: from, in: query, schema: { type: string, format: date } }
+        - { name: to, in: query, schema: { type: string, format: date }, description: 이 날을 포함 }
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/size' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ConfirmationPage' }
+              example: { items: [{ confirmId: CF-0007-001, sessionId: S-20261217-0007, skillId: welfare-center, at: '2026-12-17T14:01:00+09:00', items: [{ reason: high_risk, highRiskType: benefit, candidates: [장애인연금, 장애수당] }], picked: [장애인연금], outcome: confirmed, respondedMs: 5190, needsReview: false }], page: 0, size: 20, total: 1 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/skills/{skillId}/tools:
+    get:
+      summary: 5.8 도구 권한
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkillTools' }
+              example: { skillId: hospital, tools: [{ tool: docs.search, allowed: true, description: 참고 문서 검색 }, { tool: welfare.search, allowed: false, description: 복지서비스 검색 }] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+    put:
+      summary: 5.8 도구 권한 바꾸기 (바꿀 도구만). 진행 중인 상담에도 바로 적용
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [tools], properties: { tools: { type: array, items: { type: object, required: [tool, allowed], properties: { tool: { type: string }, allowed: { type: boolean } } } } } }, example: { tools: [{ tool: welfare.search, allowed: false }] } } } }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SkillTools' }
+              example: { skillId: hospital, tools: [{ tool: docs.search, allowed: true, description: 참고 문서 검색 }, { tool: welfare.search, allowed: false, description: 복지서비스 검색 }] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/audit:
+    get:
+      summary: 5.8 도구 호출 기록 (최근 것부터)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/size' }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AuditPage' }
+              example: { items: [{ at: '2026-12-17T15:20:11+09:00', sessionId: S-20261217-0011, skillId: hospital, tool: welfare.search, allowed: false, durationMs: 0, resultCount: 0 }], page: 0, size: 20, total: 1 }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
   /api/admin/patches/{patchId}:
     get:
       summary: 12.6 패치 내용과 Eval 결과 (관리 웹 개선 제안 승인 화면)
@@ -78,6 +189,10 @@ components:
     deviceToken: { type: apiKey, in: header, name: X-Device-Token }
     adminJwt: { type: http, scheme: bearer, bearerFormat: JWT }
 
+  parameters:
+    page: { name: page, in: query, schema: { type: integer, minimum: 0, default: 0 } }
+    size: { name: size, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+
   responses:
     Error:
       description: ErrorBody
@@ -86,6 +201,107 @@ components:
           schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' }
 
   schemas:
+    Login:
+      type: object
+      required: [accessToken, expiresIn]
+      properties: { accessToken: { type: string }, expiresIn: { type: integer, description: 초 } }
+    SkillPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Skill' } }
+        page: { type: integer }
+        size: { type: integer }
+        total: { type: integer }
+    ConfirmationPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Confirmation' } }
+        page: { type: integer }
+        size: { type: integer }
+        total: { type: integer }
+    AuditPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ToolCall' } }
+        page: { type: integer }
+        size: { type: integer }
+        total: { type: integer }
+    Skill:
+      type: object
+      required: [skillId, name, version, deployState, counters]
+      properties:
+        skillId: { type: string }
+        name: { type: string }
+        version: { type: string }
+        deployState: { $ref: '../contracts/ws/common.schema.json#/$defs/DeployState' }
+        counters: { type: array, items: { type: string } }
+        lastEval:
+          type: object
+          description: 선택. 이 버전의 마지막 Eval
+          required: [runId, passed, finishedAt]
+          properties:
+            runId: { type: string }
+            passed: { type: boolean }
+            accuracy: { type: number }
+            highRiskRecall: { type: number }
+            finishedAt: { type: string, format: date-time }
+    EvalRun:
+      type: object
+      required: [runId, skillId, version, status, criteria]
+      properties:
+        runId: { type: string }
+        skillId: { type: string }
+        version: { type: string }
+        status: { $ref: '../contracts/ws/common.schema.json#/$defs/EvalStatus' }
+        criteria: { type: object, properties: { accuracyMin: { type: number }, highRiskRecallMin: { type: number } } }
+        metrics: { type: object, description: 끝났을 때만 }
+        failures: { type: array, items: { type: object }, description: 끝났을 때만 }
+    Confirmation:
+      type: object
+      required: [confirmId, sessionId, skillId, at, items, picked, outcome, needsReview]
+      properties:
+        confirmId: { type: string }
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        skillId: { type: string }
+        at: { type: string, format: date-time }
+        items:
+          type: array
+          items:
+            type: object
+            required: [reason, candidates]
+            properties:
+              reason: { $ref: '../contracts/ws/common.schema.json#/$defs/ConfirmReason' }
+              highRiskType: { $ref: '../contracts/ws/common.schema.json#/$defs/HighRiskType' }
+              candidates: { type: array, items: { type: string } }
+        picked: { type: array, items: { type: string } }
+        outcome: { $ref: '../contracts/ws/common.schema.json#/$defs/ConfirmOutcome' }
+        respondedMs: { type: integer, description: 선택. 시간 초과면 없음 }
+        needsReview: { type: boolean }
+    SkillTools:
+      type: object
+      required: [skillId, tools]
+      properties:
+        skillId: { type: string }
+        tools:
+          type: array
+          items:
+            type: object
+            required: [tool, allowed, description]
+            properties: { tool: { type: string }, allowed: { type: boolean }, description: { type: string } }
+    ToolCall:
+      type: object
+      required: [at, skillId, tool, allowed, durationMs, resultCount]
+      properties:
+        at: { type: string, format: date-time }
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        skillId: { type: string }
+        tool: { type: string }
+        allowed: { type: boolean }
+        durationMs: { type: integer }
+        resultCount: { type: integer }
     Journal:
       type: object
       additionalProperties: false

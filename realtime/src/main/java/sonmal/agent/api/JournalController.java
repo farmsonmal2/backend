@@ -20,25 +20,30 @@ import org.springframework.web.bind.annotation.RestController;
 import sonmal.agent.AgentException;
 import sonmal.agent.Masking;
 
-/** 5.2 상담일지 초안 조회. 같은 창구의 공무원 기기만. */
+/** 5.2 상담일지 초안 조회. 같은 창구의 공무원 기기, 또는 관리자(열람 기록을 남김). */
 @RestController
 class JournalController {
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
+    static final ZoneId SEOUL = ZoneId.of("Asia/Seoul");
     private final JdbcClient db;
     private final DeviceTokens tokens;
+    private final AdminAuth admin;
 
-    JournalController(JdbcClient db, DeviceTokens tokens) {
+    JournalController(JdbcClient db, DeviceTokens tokens, AdminAuth admin) {
         this.db = db;
         this.tokens = tokens;
+        this.admin = admin;
     }
 
     @GetMapping("/api/sessions/{sessionId}/journal")
-    JsonNode journal(@PathVariable String sessionId, @RequestHeader(name = "X-Device-Token", required = false) String token) {
-        tokens.requireKnown(token);
+    JsonNode journal(@PathVariable String sessionId, @RequestHeader(name = "X-Device-Token", required = false) String token,
+                     @RequestHeader(name = "Authorization", required = false) String authorization) {
+        boolean byAdmin = token == null && authorization != null;
+        if (byAdmin) admin.require(authorization);
+        else tokens.requireKnown(token);
         String counterId = db.sql("SELECT counter_id FROM session WHERE session_id = ?").param(sessionId).query(String.class).optional()
                 .orElseThrow(() -> new AgentException("SESSION_NOT_FOUND", "없는 상담이에요.", false));
-        tokens.require(token, "officer", counterId);
+        if (!byAdmin) tokens.require(token, "officer", counterId);
 
         ObjectNode out = db.sql("""
                 SELECT j.journal_id, s.session_id, s.counter_id, s.skill_id, s.started_at, s.ended_at, j.summary, j.intent, j.docs
@@ -71,10 +76,13 @@ class JournalController {
                             .set("glosses", JSON.valueToTree(Masking.maskGlosses(glosses)));
                     needsReview[0] |= rs.getBoolean("needs_review");
                 });
+        if (byAdmin)
+            db.sql("INSERT INTO audit_log (actor, action, session_id, skill_id, allowed) VALUES ('admin', 'journal.read', ?, ?, true)")
+                    .params(sessionId, out.get("skillId").asText()).update();
         return out.put("needsReview", needsReview[0]).put("aiGenerated", true);
     }
 
-    private static JsonNode json(String s) {
+    static JsonNode json(String s) {
         try {
             return JSON.readTree(s);
         } catch (JsonProcessingException e) {
@@ -82,7 +90,7 @@ class JournalController {
         }
     }
 
-    private static String iso(ResultSet rs, String column) throws SQLException {
+    static String iso(ResultSet rs, String column) throws SQLException {
         return DateTimeFormatter.ISO_OFFSET_DATE_TIME.format(
                 rs.getObject(column, OffsetDateTime.class).atZoneSameInstant(SEOUL).truncatedTo(ChronoUnit.SECONDS));
     }

@@ -2,8 +2,10 @@ package sonmal.agent.tools;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.MissingNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
@@ -13,12 +15,15 @@ import sonmal.agent.AgentException;
 import sonmal.agent.Masking;
 
 /**
- * 모든 도구 호출이 지나는 곳 (명세서 8.4). Skill tools.yaml 에 없으면 막고, 세션당 호출 횟수를 세고,
+ * 모든 도구 호출이 지나는 곳 (명세서 8.4). Skill tools.yaml(관리 웹에서 바꿨으면 그 값)에 없으면 막고, 세션당 호출 횟수를 세고,
  * 허용·거부 모두 audit_log 에 남긴다. 인자는 가린 뒤 남긴다.
  */
 @Component
 public class ToolGateway {
     private static final ObjectMapper JSON = new ObjectMapper();
+    /** 있는 도구 전부와 관리 웹에 보여 줄 설명 (5.8). */
+    public static final Map<String, String> TOOLS = new TreeMap<>(Map.of(
+            "welfare.search", "복지서비스 검색", "welfare.detail", "복지서비스 상세 조회", "docs.search", "참고 문서 검색"));
     private final JdbcClient db;
     private final Map<String, AtomicInteger> calls = new ConcurrentHashMap<>(); // "sessionId|tool" → 횟수
 
@@ -32,9 +37,8 @@ public class ToolGateway {
      */
     public JsonNode call(String sessionId, JsonNode skill, String tool, JsonNode args, Supplier<JsonNode> work) {
         String skillId = skill.get("skillId").asText();
-        JsonNode rule = null;
-        for (JsonNode a : skill.at("/tools/allow")) if (a.path("tool").asText().equals(tool)) rule = a;
-        if (rule == null) {
+        JsonNode rule = rule(skill, tool); // 관리 웹에서만 허용한 도구는 규칙이 없어 횟수 제한도 없다
+        if (!allowed(skill, tool)) {
             audit(sessionId, skillId, tool, false, args, 0, 0, "not_allowed");
             throw new AgentException("TOOL_NOT_ALLOWED", skillId + " 에서 " + tool + " 은 쓸 수 없어요.", false);
         }
@@ -48,6 +52,17 @@ public class ToolGateway {
         int count = result.has("items") ? result.get("items").size() : 1;
         audit(sessionId, skillId, tool, true, args, System.currentTimeMillis() - t0, count, null);
         return result;
+    }
+
+    /** 관리 웹에서 바꾼 값이 먼저, 없으면 tools.yaml. */
+    public boolean allowed(JsonNode skill, String tool) {
+        return db.sql("SELECT allowed FROM tool_override WHERE skill_id = ? AND tool = ?").params(skill.get("skillId").asText(), tool)
+                .query(Boolean.class).optional().orElseGet(() -> !rule(skill, tool).isMissingNode());
+    }
+
+    private static JsonNode rule(JsonNode skill, String tool) {
+        for (JsonNode a : skill.at("/tools/allow")) if (a.path("tool").asText().equals(tool)) return a;
+        return MissingNode.getInstance();
     }
 
     /** 상담이 끝나면 호출 횟수를 비운다. */

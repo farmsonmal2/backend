@@ -6,9 +6,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
+import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import sonmal.agent.AgentException;
 
@@ -16,14 +19,21 @@ import sonmal.agent.AgentException;
 @Configuration
 class ApiConfig implements WebMvcConfigurer {
     private final String[] origins;
+    private final AdminAuth admin;
 
-    ApiConfig(@Value("${sonmal.allowed-origins}") String[] origins) {
+    ApiConfig(@Value("${sonmal.allowed-origins}") String[] origins, AdminAuth admin) {
         this.origins = origins;
+        this.admin = admin;
+    }
+
+    @Override
+    public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(admin).addPathPatterns("/api/admin/**").excludePathPatterns("/api/admin/login");
     }
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/api/**").allowedOrigins(origins);
+        registry.addMapping("/api/**").allowedOrigins(origins).allowedMethods("GET", "POST", "PUT");
     }
 
     @RestControllerAdvice(basePackageClasses = ApiConfig.class)
@@ -37,6 +47,11 @@ class ApiConfig implements WebMvcConfigurer {
         @ExceptionHandler
         ResponseEntity<ErrorBody> agent(AgentException e) {
             return ResponseEntity.status(STATUS.getOrDefault(e.code(), 500)).body(new ErrorBody(e.code(), e.getMessage(), e.retryable()));
+        }
+
+        @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+        ResponseEntity<ErrorBody> unreadable(Exception e) {
+            return ResponseEntity.badRequest().body(new ErrorBody("BAD_REQUEST", "요청 형식이 틀려요.", false));
         }
 
         @ExceptionHandler
