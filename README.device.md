@@ -5,7 +5,7 @@
 
 ```
 contracts/
-  face40.json                    얼굴 40점 인덱스 (웹캠에서 눈으로 확인 후 확정)
+  face40.json                    얼굴 40점 인덱스 (확정 2026-12-18, 이후 변경 금지)
   expr-mood.md                   표정 expr / 문장 유형 mood 명세 초안 (유현 합의 중)
   mood-rules.json                mood 판단 임계값 (잠정값, 녹화 후 값만 수정)
 packages/device-web/             프론트가 import (src/index.ts)
@@ -110,4 +110,4 @@ labels.json은 vocab.csv의 modelIndex에서 만든다 (번호는 0부터 빈칸
 | 유현 | 프레임 0개 구간은 추론 건너뜀 | 확인 요청 |
 | 유현 | expr/mood 형식 (`contracts/expr-mood.md` 6장) + kp.frame 스키마에 expr 추가 | 확인 요청 |
 | 소윤 | frameId 재연결 시 처리, mood 화면 표시 | 확인 요청 |
-| 전원 | face40 확정, 손 좌우 확정 (웹캠 점검 후) | 지예 확인 예정 |
+| 전원 | face40 확정, 손 좌우 확정 (웹캠 점검 후) | **확정** 2026-12-18: face40 그대로, swapHandedness false |
