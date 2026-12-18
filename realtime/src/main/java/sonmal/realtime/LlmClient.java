@@ -18,7 +18,8 @@ import sonmal.agent.llm.Llm;
 class LlmClient {
     private static final Logger log = LoggerFactory.getLogger(LlmClient.class);
     private static final ObjectMapper JSON = new ObjectMapper();
-    private static final Duration LIMIT = Duration.ofMillis(2000);
+    // 명세서 7.4 는 2,000ms (로컬 vLLM 기준). 외부 Claude API 는 왕복만 0.5초라 4초로 늘렸다
+    private static final Duration LIMIT = Duration.ofMillis(4000);
     private static final Pattern NUMBER = Pattern.compile("\\d+");
     static final String SYSTEM = """
             수어 단어(glosses)를 공무원에게 전달할 한국어 문장으로 바꾼다. 답은 {"text": "..."} JSON 하나.
