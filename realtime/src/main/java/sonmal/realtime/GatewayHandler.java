@@ -12,6 +12,7 @@ import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,7 +45,18 @@ public class GatewayHandler extends TextWebSocketHandler {
     /** 서버→클라이언트 seq 는 연결마다 1부터. */
     private record Conn(String role, String counter, ObjectNode skill, WebSocketSession ws, AtomicLong seq) {}
 
-    private record Session(String id, long startedAt, AtomicInteger turns) {}
+    private static final class Session {
+        final String id;
+        final long startedAt;
+        final AtomicInteger turns = new AtomicInteger();
+        final Segmenter seg = new Segmenter();
+        String state = "idle"; // 마지막으로 보낸 recog.state
+
+        Session(String id, long startedAt) {
+            this.id = id;
+            this.startedAt = startedAt;
+        }
+    }
 
     private static final long ENDED_KEEP_MS = 30 * 60_000; // 4.9 끝난 세션 창구 정보를 30분 둔다
 
@@ -133,6 +145,7 @@ public class GatewayHandler extends TextWebSocketHandler {
             case "ping" -> send(c, "pong", null, JSON.createObjectNode().put("serverTs", System.currentTimeMillis()));
             case "session.start" -> startSession(c, msg, refSeq);
             case "session.end" -> endSession(c, msg, refSeq);
+            case "kp.frame" -> kpFrame(c, msg, refSeq);
             default -> error(c, "BAD_EVENT_TYPE", "아직 지원하지 않는 이벤트예요.", false, refSeq);
         }
     }
@@ -151,7 +164,7 @@ public class GatewayHandler extends TextWebSocketHandler {
             error(c, "PEER_OFFLINE", "태블릿이 연결되지 않았어요.", true, refSeq);
             return;
         }
-        var s = new Session(newSessionId(), System.currentTimeMillis(), new AtomicInteger());
+        var s = new Session(newSessionId(), System.currentTimeMillis());
         if (sessions.putIfAbsent(c.counter, s) != null) {
             error(c, "BAD_REQUEST", "이미 진행 중인 상담이 있어요.", false, refSeq);
             return;
@@ -172,6 +185,51 @@ public class GatewayHandler extends TextWebSocketHandler {
             error(c, "AGENT_UNAVAILABLE", "상담을 시작하지 못했어요.", true, refSeq);
         }
     }
+
+    private void kpFrame(Conn c, JsonNode msg, Long refSeq) {
+        if (!c.role.equals("officer")) {
+            error(c, "FORBIDDEN", "공무원 화면만 키포인트를 보낼 수 있어요.", false, refSeq);
+            return;
+        }
+        Session s = sessions.get(c.counter);
+        String sid = msg.path("sessionId").asText(null);
+        // 상담이 끝난 직후에도 프레임이 몇 개 더 오므로 오류로 답하지 않고 버린다
+        if (s == null || (sid != null && !sid.equals(s.id))) return;
+        Segmenter.Frame f = frame(msg.get("payload"));
+        if (f == null) {
+            error(c, "BAD_MESSAGE", "kp.frame 형식이 달라요.", false, refSeq);
+            return;
+        }
+        List<Segmenter.Word> sentence = s.seg.push(f);
+        if (sentence != null && !sentence.isEmpty()) {
+            log.info("sentence in {}: {} words", s.id, sentence.size());
+            recogState(c.counter, s, "processing", f.handsVisible());
+            // shortcut: 인식기를 붙이기 전이라 바로 idle 로 돌린다. 인식이 끝났을 때 idle 로 보내도록 옮긴다.
+        }
+        recogState(c.counter, s, s.seg.active() ? "signing" : "idle", f.handsVisible());
+    }
+
+    /** 상태가 바뀔 때만 보낸다. 프레임마다 손이 보였다 안 보였다 해도 쏟아지지 않는다. */
+    private void recogState(String counter, Session s, String state, boolean handsInFrame) {
+        if (state.equals(s.state)) return;
+        s.state = state;
+        both(counter, "recog.state", s.id, JSON.createObjectNode().put("state", state).put("handsInFrame", handsInFrame));
+    }
+
+    /** 명세서 6.1 의 길이를 확인하고 구간 분할에 필요한 값만 꺼낸다. 형식이 틀리면 null. */
+    private static Segmenter.Frame frame(JsonNode p) {
+        if (p == null || !p.path("captureTs").isIntegralNumber() || p.path("frameW").asInt() < 1 || p.path("frameH").asInt() < 1
+                || !p.path("handsVisible").isBoolean()) return null;
+        JsonNode lh = p.get("lh"), rh = p.get("rh"), pose = p.get("pose"), face = p.get("face");
+        if (!sized(pose, 75) || (lh != null && !sized(lh, 63)) || (rh != null && !sized(rh, 63)) || (face != null && !sized(face, 120))) return null;
+        double hipY = (pose.get(23 * 3 + 1).asDouble() + pose.get(24 * 3 + 1).asDouble()) / 2;
+        boolean low = pose.get(15 * 3 + 1).asDouble() > hipY && pose.get(16 * 3 + 1).asDouble() > hipY;
+        return new Segmenter.Frame(p.get("captureTs").asLong(), p.get("handsVisible").asBoolean(), wrist(lh), wrist(rh), low);
+    }
+
+    private static boolean sized(JsonNode a, int n) { return a != null && a.isArray() && a.size() == n; }
+
+    private static double[] wrist(JsonNode hand) { return hand == null ? null : new double[] {hand.get(0).asDouble(), hand.get(1).asDouble()}; }
 
     private void endSession(Conn c, JsonNode msg, Long refSeq) {
         if (!c.role.equals("officer")) {

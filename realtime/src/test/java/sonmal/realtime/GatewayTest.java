@@ -47,7 +47,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-404", "HP-001"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
     }
@@ -59,7 +59,7 @@ class GatewayTest {
     /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
     @BeforeEach
     void counters() {
-        for (String c : new String[] {"CC-101", "CC-102", "CC-103"})
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104"})
             db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
     }
 
@@ -353,5 +353,60 @@ class GatewayTest {
         o.ws.close();
         t.ws.close();
         db.sql("UPDATE counter SET skill_id = 'welfare-center' WHERE counter_id = 'CC-103'").update();
+    }
+
+    /** 손목 (x, 0.5) 한 개짜리 kp.frame payload. low=true 면 손목이 엉덩이보다 아래. */
+    static String kp(long ts, boolean hands, double x, boolean low) {
+        var pose = new double[75];
+        pose[15 * 3 + 1] = pose[16 * 3 + 1] = low ? 0.9 : 0.4;
+        pose[23 * 3 + 1] = pose[24 * 3 + 1] = 0.6;
+        var lh = new double[63];
+        lh[0] = x;
+        lh[1] = 0.5;
+        return "{\"frameId\":0,\"captureTs\":%d,\"frameW\":1280,\"frameH\":720,\"handsVisible\":%b,%s\"pose\":%s}"
+                .formatted(ts, hands, hands ? "\"lh\":" + java.util.Arrays.toString(lh) + "," : "", java.util.Arrays.toString(pose));
+    }
+
+    @Test
+    void kpFramesDriveRecogState() throws Exception {
+        var o = officer("CC-104");
+        var t = tablet("CC-104");
+        t.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+
+        long ts = 1000;
+        for (int i = 0; i < 20; i++, ts += 33) o.send("kp.frame", sid, kp(ts, true, 0.3 + i * 0.01, false));
+        JsonNode signing = o.until("recog.state");
+        assertEquals("signing", signing.at("/payload/state").asText());
+        assertTrue(signing.at("/payload/handsInFrame").asBoolean());
+        assertEquals(keys(example("recog.state")), keys(signing));
+        assertEquals(keys(example("recog.state").get("payload")), keys(signing.get("payload")));
+        for (int i = 0; i < 40; i++, ts += 33) o.send("kp.frame", sid, kp(ts, false, 0, false));
+        assertEquals("processing", o.until("recog.state").at("/payload/state").asText());
+        assertEquals("idle", o.until("recog.state").at("/payload/state").asText());
+
+        assertEquals("signing", t.until("recog.state").at("/payload/state").asText()); // 태블릿도 같이 받는다
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        o.until("session.ended");
+        o.ws.close();
+        t.ws.close();
+    }
+
+    @Test
+    void kpFrameEdgeCases() throws Exception {
+        var o = officer("CC-102");
+        o.until("hello");
+        o.send("kp.frame", null, kp(1000, true, 0.3, false)); // 상담 전: 조용히 버린다
+        o.send("ping", null, "{}");
+        for (JsonNode n; !(n = o.next()).get("type").asText().equals("pong"); )
+            assertTrue(!n.get("type").asText().equals("error"), "frame before session must not answer with error: " + n);
+
+        var t = tablet("CC-102");
+        t.until("hello");
+        t.send("kp.frame", null, kp(1000, true, 0.3, false));
+        assertEquals("FORBIDDEN", t.until("error").at("/payload/code").asText());
+        o.ws.close();
+        t.ws.close();
     }
 }
