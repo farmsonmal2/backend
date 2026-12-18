@@ -111,7 +111,7 @@ class GatewayTest {
         assertEquals(1, hello.get("seq").asInt());
         assertEquals("○○동 주민센터 3번 창구", hello.at("/payload/counter/name").asText());
         assertEquals("주민센터 복지 상담", hello.at("/payload/skill/name").asText());
-        assertEquals("1.0.0", hello.at("/payload/skill/version").asText());
+        assertEquals("1.1.0", hello.at("/payload/skill/version").asText());
         c.ws.close();
     }
 
@@ -287,7 +287,7 @@ class GatewayTest {
         assertEquals("apply_disability_allowance", p.at("/intent/code").asText());
         assertEquals("신분증", p.at("/cards/0/name").asText());
         assertEquals("통장 사본", p.at("/cards/1/name").asText());
-        assertEquals("본인 명의", p.at("/cards/1/note").asText());
+        assertEquals("본인 명의, 계좌 확인이 안 될 때만", p.at("/cards/1/note").asText());
         assertEquals("docs/disability-allowance.md#구비서류", p.at("/cards/1/sourceRef").asText());
         turn(sid, 4, "\"신청\",\"어떻게\"");
         assertEquals("전화 [전화번호]", db.sql("SELECT text FROM turn WHERE session_id = ? AND turn_id = 'T-4'").param(sid).query(String.class).single());
@@ -329,9 +329,9 @@ class GatewayTest {
         db.sql("INSERT INTO skill (skill_id, name) VALUES ('summary-test', 'x') ON CONFLICT DO NOTHING").update();
         db.sql("""
                 INSERT INTO skill_version (skill_id, version, status, content, origin)
-                SELECT 'summary-test', '1.0.0', 'deployed', content || '{"skillId":"summary-test","features":["confirm","doc-guide","journal","summary-card"]}', 'admin'
-                FROM skill_version WHERE skill_id = 'welfare-center' AND version = '1.0.0' ON CONFLICT DO NOTHING""").update();
-        db.sql("UPDATE skill SET deployed_version = '1.0.0' WHERE skill_id = 'summary-test'").update();
+                SELECT 'summary-test', '1.1.0', 'deployed', content || '{"skillId":"summary-test","features":["confirm","doc-guide","journal","summary-card"]}', 'admin'
+                FROM skill_version WHERE skill_id = 'welfare-center' AND version = '1.1.0' ON CONFLICT DO NOTHING""").update();
+        db.sql("UPDATE skill SET deployed_version = '1.1.0' WHERE skill_id = 'summary-test'").update();
         db.sql("UPDATE counter SET skill_id = 'summary-test' WHERE counter_id = 'CC-103'").update();
         var o = officer("CC-103");
         var t = tablet("CC-103");

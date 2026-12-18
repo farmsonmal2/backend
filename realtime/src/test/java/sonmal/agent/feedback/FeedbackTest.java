@@ -85,13 +85,13 @@ class FeedbackTest {
 
     @BeforeEach
     void session() {
-        db.sql("INSERT INTO session (session_id, counter_id, skill_id, skill_version, device_type, started_at) VALUES (?, 'CC-003', 'welfare-center', '1.0.0', 'monitor_web', now()) ON CONFLICT DO NOTHING").param(SID).update();
+        db.sql("INSERT INTO session (session_id, counter_id, skill_id, skill_version, device_type, started_at) VALUES (?, 'CC-003', 'welfare-center', '1.1.0', 'monitor_web', now()) ON CONFLICT DO NOTHING").param(SID).update();
         db.sql("INSERT INTO turn (session_id, turn_id, speaker, text) VALUES (?, 'T-1', 'deaf', '장애수당 받고 싶어요.') ON CONFLICT DO NOTHING").param(SID).update();
         db.sql("""
                 INSERT INTO confirmation (session_id, confirm_id, caption_id, items, outcome, picks) VALUES
                 (?, 'CF-1', 'C-1', '[{"candidates":[{"gloss":"장애수당","score":0.55},{"gloss":"장애인연금","score":0.4}]}]', 'confirmed', '[{"gloss":"장애수당"}]') ON CONFLICT DO NOTHING""").param(SID).update();
         // 앞 테스트가 배포한 버전을 되돌린다
-        db.sql("UPDATE skill SET deployed_version = '1.0.0' WHERE skill_id = 'welfare-center'").update();
+        db.sql("UPDATE skill SET deployed_version = '1.1.0' WHERE skill_id = 'welfare-center'").update();
     }
 
     @Test
@@ -112,14 +112,14 @@ class FeedbackTest {
         assertFalse(sent.getValue().toString().contains("1234"));
         assertEquals("장애수당", sent.getValue().at("/context/confirmation/picked/0").asText());
         // 승인 전에는 운영 중인 Skill 도, Skill 목록도 그대로
-        assertEquals("1.0.0", skills.deployedVersion("welfare-center").orElseThrow());
-        assertEquals("1.0.0", skills.latestVersion("welfare-center").orElseThrow());
+        assertEquals("1.1.0", skills.deployedVersion("welfare-center").orElseThrow());
+        assertEquals("1.1.0", skills.latestVersion("welfare-center").orElseThrow());
 
         String url = "/api/admin/patches/" + p.get("patchId").asText();
         Res ok = admin(post(url + "/approve"), "{\"comment\":\"확인함\",\"interpreterChecked\":false}");
         assertEquals(200, ok.status, ok.body.toString());
         String v = ok.body.get("newVersion").asText();
-        assertTrue(v.matches("1\\.0\\.\\d+"), v);
+        assertTrue(v.matches("1\\.1\\.\\d+"), v);
         assertTrue(ok.body.get("reloaded").asBoolean());
         verify(realtime).reloadSkill("welfare-center", v);
         assertEquals(v, skills.deployedVersion("welfare-center").orElseThrow());
@@ -166,7 +166,7 @@ class FeedbackTest {
         String url = "/api/admin/patches/" + ready.get("patchId").asText() + "/approve";
         db.sql("UPDATE patch SET review = '[\"admin\",\"interpreter\"]' WHERE patch_id = ?").param(ready.get("patchId").asText()).update();
         assertEquals(400, admin(post(url), "{\"interpreterChecked\":false}").status);
-        skills.addVersion("welfare-center", "9.0.0", "1.0.0", skills.content("welfare-center", "1.0.0").orElseThrow().deepCopy(), "admin");
+        skills.addVersion("welfare-center", "9.0.0", "1.1.0", skills.content("welfare-center", "1.1.0").orElseThrow().deepCopy(), "admin");
         skills.deploy("welfare-center", "9.0.0");
         assertEquals("PATCH_CONFLICT", admin(post(url), "{\"interpreterChecked\":true}").body.get("code").asText());
         assertEquals("9.0.0", skills.deployedVersion("welfare-center").orElseThrow());

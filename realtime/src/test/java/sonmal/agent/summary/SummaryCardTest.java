@@ -22,7 +22,7 @@ class SummaryCardTest {
         JsonNode s = SummaryCard.build(SkillFolder.read(Path.of("../skills/welfare-center")), List.of(guide, guide)).orElseThrow();
         assertEquals("[\"장애수당 신청\"]", s.get("topics").toString());
         assertEquals("[\"신분증\",\"통장 사본 (본인 명의)\"]", s.get("docs").toString());
-        assertEquals("[\"주소지 읍·면·동 주민센터에 방문해 신청한다.\"]", s.get("next").toString());
+        assertEquals("[\"가까운 읍·면·동 주민센터에 방문하거나 복지로 누리집에서 신청한다. 주소지가 아닌 주민센터에서도 된다.\"]", s.get("next").toString());
         assertEquals(List.of("장애수당", "신청", "신분증", "통장", "사본", "가져오다"), s.get("clips").findValuesAsText("gloss"));
         assertEquals("/media/clips/welfare-center/disability-allowance.mp4", s.at("/clips/0/clipUrl").asText());
     }

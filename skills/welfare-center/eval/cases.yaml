@@ -2,7 +2,7 @@
 cases:
   - id: s1-pension-consult
     input:
-      glosses: [안녕하세요, 장애인연금, 상담, 오다]
+      glosses: [장애인연금, 상담, 오다]
     expect:
       keyWords: [장애인연금, 상담]
   - id: s1-pension-confirm

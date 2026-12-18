@@ -38,7 +38,7 @@ class DocIndexTest {
         store.load();
         store.load();
         assertEquals(6L, db.sql("SELECT count(*) FROM doc_chunk WHERE skill_id = 'welfare-center'").query(Long.class).single(), "문서 2개 × 제목 3개");
-        var hit = docs.search("welfare-center", "1.0.0", "구비서류 신분증", 1).get(0);
+        var hit = docs.search("welfare-center", "1.1.0", "구비서류 신분증", 1).get(0);
         assertEquals("구비서류", hit.heading());
         assertTrue(hit.text().contains("통장 사본"));
         assertEquals(0, docs.search("hospital", "0.3.0", "구비서류", 5).stream().filter(h -> h.path().contains("disability")).count(), "다른 Skill 문서는 안 나옴");
