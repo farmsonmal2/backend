@@ -60,9 +60,9 @@ public class SkillBuilder {
              "glosses":{"type":"array","items":{"type":"string"}},
              "intents":{"type":"array","items":{"type":"object","required":["code","label","triggerGlosses"],"additionalProperties":false,"properties":{
               "code":{"type":"string"},"label":{"type":"string"},"triggerGlosses":{"type":"array","items":{"type":"string"}}}}},
-             "highRisk":{"type":"array","items":{"type":"object","required":["type","gloss"],"additionalProperties":false,"properties":{"type":{"enum":["benefit","account"]},"gloss":{"type":"string"}}}},
-             "features":{"type":"array","items":{"enum":["confirm","doc-guide","journal","summary-card"]}},
-             "confirmMode":{"enum":["standard","strict","minimal"]}}}""";
+             "highRisk":{"type":"array","items":{"type":"object","required":["type","gloss"],"additionalProperties":false,"properties":{"type":{"type":"string","enum":["benefit","account"]},"gloss":{"type":"string"}}}},
+             "features":{"type":"array","items":{"type":"string","enum":["confirm","doc-guide","journal","summary-card"]}},
+             "confirmMode":{"type":"string","enum":["standard","strict","minimal"]}}}""";
     private static final String SCHEMA = "{\"type\":\"object\",\"required\":[\"reply\",\"options\",\"draft\"],\"additionalProperties\":false,\"properties\":{"
             + "\"reply\":{\"type\":\"string\"},\"options\":{\"type\":\"array\",\"items\":{\"type\":\"string\"}},\"draft\":" + DRAFT_SCHEMA + "}}";
 

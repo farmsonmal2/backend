@@ -437,6 +437,7 @@ components:
             passed: { type: boolean }
             accuracy: { type: number }
             highRiskRecall: { type: number }
+            fallbackCases: { type: integer, description: 선택. LLM 없이 단어를 이은 대체 문장으로 채점한 문항 수 }
             mock: { type: boolean, description: '선택. true 면 실시간 mock 으로 낸 점수 (실제 성능 아님)' }
             finishedAt: { type: string, format: date-time }
     EvalRun:
@@ -561,6 +562,7 @@ components:
             status: { $ref: '../contracts/ws/common.schema.json#/$defs/EvalStatus' }
             accuracy: { type: number }
             highRiskRecall: { type: number }
+            fallbackCases: { type: integer, description: 선택. LLM 없이 단어를 이은 대체 문장으로 채점한 문항 수 }
             mock: { type: boolean, description: 선택. true 면 실시간 mock 으로 낸 점수 }
         newVersion: { type: string, description: 선택. 승인해서 만든 버전 }
         needs: { type: array, items: { type: object }, description: 사람이 해야 할 일. 없으면 빈 배열 }

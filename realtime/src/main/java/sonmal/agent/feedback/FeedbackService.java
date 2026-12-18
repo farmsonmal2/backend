@@ -41,10 +41,10 @@ public class FeedbackService implements InitializingBean {
             단어는 vocabulary 에 있으면 그 글자 그대로 쓴다.
             """;
     private static final String SCHEMA = """
-            {"type":"object","required":["changes"],"additionalProperties":false,"properties":{"changes":{"type":"array","maxItems":10,"items":
+            {"type":"object","required":["changes"],"additionalProperties":false,"properties":{"changes":{"type":"array","items":
              {"type":"object","required":["op"],"additionalProperties":false,"properties":{
-              "op":{"enum":["vocab.confusable.add","risk.add","intent.add","vocab.add","other"]},
-              "gloss":{"type":"string"},"value":{"type":"string"},"type":{"enum":["benefit","account"]},
+              "op":{"type":"string","enum":["vocab.confusable.add","risk.add","intent.add","vocab.add","other"]},
+              "gloss":{"type":"string"},"value":{"type":"string"},"type":{"type":"string","enum":["benefit","account"]},
               "intent":{"type":"object","required":["code","label","triggerGlosses"],"additionalProperties":false,"properties":{
                "code":{"type":"string"},"label":{"type":"string"},"triggerGlosses":{"type":"array","items":{"type":"string"}},
                "welfareQuery":{"type":"string"},"docsRef":{"type":"string"}}}}}}}}""";
@@ -120,7 +120,8 @@ public class FeedbackService implements InitializingBean {
         try {
             ObjectNode skill = skills.content(skillId, base).orElseThrow();
             var p = new SkillPatcher(skill, "auto-" + feedbackId.substring(3));
-            for (JsonNode c : classify(skill, text, context)) p.apply(c);
+            int n = 0;
+            for (JsonNode c : classify(skill, text, context)) if (n++ < 10) p.apply(c); // 제안 하나가 한없이 커지지 않게
             if (p.changes.isEmpty()) {
                 if (p.needs.isEmpty()) p.need("admin", "", "자동으로 바꿀 내용을 찾지 못했어요. 제안 내용을 확인해 주세요");
                 save(patchId, "needs_input", p, null);

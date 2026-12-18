@@ -57,6 +57,7 @@ class EvalDeployTest {
             assertEquals(1.0, r.at("/metrics/accuracy").asDouble());
             // test/translate 가 실제 구현이 됐고 번들 Eval 에는 녹화(test/recognize mock) 문항이 없어 임시 점수가 아니다
             assertFalse(r.at("/metrics/mock").asBoolean());
+            assertTrue(r.at("/metrics/fallbackCases").asInt() > 0, "LLM 없이 낸 점수라는 표시");
             assertTrue(EvalRunner.passed(r.get("metrics")));
         }
     }

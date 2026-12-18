@@ -80,7 +80,7 @@ class AdminController {
                 ObjectNode e = o.putObject("lastEval").put("runId", rs.getString("run_id")).put("passed", rs.getString("eval_status").equals("passed"));
                 if (rs.getString("metrics") != null) {
                     JsonNode m = json(rs.getString("metrics"));
-                    for (String k : List.of("accuracy", "highRiskRecall", "mock")) if (m.has(k)) e.set(k, m.get(k));
+                    for (String k : List.of("accuracy", "highRiskRecall", "fallbackCases", "mock")) if (m.has(k)) e.set(k, m.get(k));
                 }
                 e.put("finishedAt", iso(rs, "finished_at"));
             }
@@ -163,7 +163,7 @@ class AdminController {
             ObjectNode e = o.putObject("evalRun").put("runId", rs.getString("eval_run_id")).put("status", rs.getString("eval_status"));
             if (rs.getString("metrics") != null) {
                 JsonNode m = json(rs.getString("metrics"));
-                for (String k : List.of("accuracy", "highRiskRecall", "mock")) if (m.has(k)) e.set(k, m.get(k));
+                for (String k : List.of("accuracy", "highRiskRecall", "fallbackCases", "mock")) if (m.has(k)) e.set(k, m.get(k));
             }
         }
         o.set("needs", json(rs.getString("needs")));

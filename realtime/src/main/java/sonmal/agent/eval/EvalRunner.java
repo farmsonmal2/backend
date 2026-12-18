@@ -93,6 +93,7 @@ public class EvalRunner implements InitializingBean {
         List<Long> latency = new ArrayList<>();
         int passed = 0, keyCases = 0, keyOk = 0, riskCases = 0, riskOk = 0;
         boolean[] mock = {false};
+        int[] fallback = {0};
         for (JsonNode c : skill.path("evalCases")) {
             JsonNode expect = c.path("expect");
             boolean hasKeys = !expect.path("keyWords").isEmpty(), hasRisk = !expect.path("highRisk").isEmpty();
@@ -101,7 +102,7 @@ public class EvalRunner implements InitializingBean {
             long t0 = System.nanoTime();
             Result r;
             try {
-                r = run(skill, verifier, c, mock);
+                r = run(skill, verifier, c, mock, fallback);
             } catch (RuntimeException e) {
                 r = new Result(false, false, failure(c.path("id").asText(), expect.toString(), e.toString(), "ERROR"));
             }
@@ -117,6 +118,7 @@ public class EvalRunner implements InitializingBean {
                 .put("accuracy", keyCases == 0 ? 0 : (double) keyOk / keyCases) // keyWords 문항이 없으면 잴 수 없으므로 통과시키지 않는다
                 .put("highRiskRecall", riskCases == 0 ? 1 : (double) riskOk / riskCases) // 놓친 것이 없음
                 .put("p95LatencyMs", latency.isEmpty() ? 0 : latency.get((int) Math.ceil(latency.size() * 0.95) - 1));
+        if (fallback[0] > 0) m.put("fallbackCases", fallback[0]); // LLM 문장이 아니라 단어를 이은 대체 자막으로 채점한 문항 수
         if (mock[0]) m.put("mock", true); // 실시간 mock 으로 낸 점수. 실제 성능이 아니다
         out.set("failures", failures);
         return out;
@@ -124,7 +126,7 @@ public class EvalRunner implements InitializingBean {
 
     private record Result(boolean keysOk, boolean riskOk, ObjectNode failure) {}
 
-    private Result run(JsonNode skill, Verifier verifier, JsonNode c, boolean[] mock) {
+    private Result run(JsonNode skill, Verifier verifier, JsonNode c, boolean[] mock, int[] fallback) {
         String id = c.path("id").asText(), skillId = skill.get("skillId").asText();
         JsonNode input = c.path("input"), expect = c.path("expect");
         JsonNode words = input.get("words");
@@ -144,6 +146,7 @@ public class EvalRunner implements InitializingBean {
             req.set("glosses", JSON.valueToTree(glosses));
             JsonNode res = realtime.testTranslate(req);
             mock[0] |= res.path("mock").asBoolean();
+            if (res.path("fallback").asBoolean()) fallback[0]++;
             text = res.path("text").asText();
         }
 

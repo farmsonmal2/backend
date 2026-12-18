@@ -1,12 +1,6 @@
 package sonmal.realtime;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse.BodyHandlers;
 import java.time.Duration;
 import java.util.HashSet;
 import java.util.List;
@@ -14,10 +8,10 @@ import java.util.Set;
 import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
+import sonmal.agent.llm.Llm;
 
-/** 농인 문장 만들기 (명세서 7.2). 문장마다 한 번, vLLM OpenAI 호환 API. 실패·검사 탈락이면 대체 자막. */
+/** 농인 문장 만들기 (명세서 7.2). 문장마다 LLM 한 번. 실패·검사 탈락이면 대체 자막. */
 @Component
 class LlmClient {
     private static final Logger log = LoggerFactory.getLogger(LlmClient.class);
@@ -34,43 +28,20 @@ class LlmClient {
     /** fallback 이면 text 는 glosses 를 빈칸으로 이은 대체 자막. */
     record Draft(String text, boolean fallback) {}
 
-    // vLLM(uvicorn)은 HTTP/2 업그레이드 요청을 못 받는다
-    private final HttpClient http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).connectTimeout(LIMIT).build();
-    private final String base, model, key;
+    private static final String SCHEMA = "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}";
+    private final Llm llm; // 상담일지와 같은 LLM·설정. 설정이 비어 있으면 늘 대체 자막
 
-    /** 상담일지 LLM (sonmal.agent.journal.Llm) 과 같은 서버·설정. 주소가 비어 있으면 늘 대체 자막. */
-    LlmClient(@Value("${sonmal.llm-url}") String base, @Value("${sonmal.llm-model}") String model, @Value("${sonmal.llm-key}") String key) {
-        this.base = base;
-        this.model = model;
-        this.key = key;
-    }
+    LlmClient(Llm llm) { this.llm = llm; }
 
     Draft glossToKorean(List<String> glosses, List<String> keepAsIs, String previous) {
         var user = JSON.createObjectNode().put("task", "gloss_to_korean");
         glosses.forEach(user.putArray("glosses")::add);
         keepAsIs.forEach(user.putArray("keepAsIs")::add);
         if (previous != null) user.put("previous", previous);
-        if (base.isBlank()) return fallback(glosses);
-        ObjectNode req = JSON.createObjectNode().put("model", model).put("temperature", 0).put("max_tokens", 128);
-        var msgs = req.putArray("messages");
-        msgs.addObject().put("role", "system").put("content", SYSTEM);
-        msgs.addObject().put("role", "user").put("content", user.toString());
-        var schema = req.putObject("response_format").put("type", "json_schema").putObject("json_schema").put("name", "caption");
-        schema.putObject("schema").put("type", "object").put("additionalProperties", false)
-                .<ObjectNode>set("required", JSON.createArrayNode().add("text"))
-                .putObject("properties").putObject("text").put("type", "string");
+        if (!llm.configured()) return fallback(glosses);
         String text;
         try {
-            var r = HttpRequest.newBuilder(URI.create(base + "/v1/chat/completions")).timeout(LIMIT)
-                    .header("Content-Type", "application/json").POST(HttpRequest.BodyPublishers.ofString(req.toString()));
-            if (!key.isBlank()) r.header("Authorization", "Bearer " + key);
-            var res = http.send(r.build(), BodyHandlers.ofString());
-            if (res.statusCode() / 100 != 2) throw new IllegalStateException("llm returned " + res.statusCode());
-            JsonNode content = JSON.readTree(JSON.readTree(res.body()).at("/choices/0/message/content").asText());
-            text = content.path("text").asText("");
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            return fallback(glosses);
+            text = llm.json(SYSTEM, user, SCHEMA, 128, LIMIT).path("text").asText("");
         } catch (Exception e) { // 시간 초과, 연결 실패, JSON 아님: 모두 대체 자막 (7.2)
             log.warn("llm failed, fallback caption: {}", e.toString());
             return fallback(glosses);
