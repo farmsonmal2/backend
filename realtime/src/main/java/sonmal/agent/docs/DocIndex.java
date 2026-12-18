@@ -30,6 +30,12 @@ public class DocIndex {
         });
     }
 
+    /** 문서가 그대로인 새 버전: 임베딩을 다시 계산하지 않고 복사한다. */
+    public void copy(String skillId, String from, String to) {
+        db.sql("INSERT INTO doc_chunk (skill_id, version, path, heading, body, embedding) SELECT skill_id, ?, path, heading, body, embedding FROM doc_chunk WHERE skill_id = ? AND version = ?")
+                .params(to, skillId, from).update();
+    }
+
     /** 가까운 조각부터. score = 코사인 유사도. */
     public List<Chunk> search(String skillId, String version, String query, int topK) {
         String q = vector(embedder.embed(query));

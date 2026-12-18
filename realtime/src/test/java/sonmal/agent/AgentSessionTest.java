@@ -26,7 +26,7 @@ import sonmal.realtime.RealtimeApplication;
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({TestDb.class, DocIndex.class, SkillStore.class, AgentService.class, DocGuide.class, ToolGateway.class, WelfareTools.class})
-@ComponentScan("sonmal.agent.journal")
+@ComponentScan({"sonmal.agent.journal", "sonmal.agent.llm"})
 @ContextConfiguration(classes = RealtimeApplication.class)
 class AgentSessionTest {
     static final ObjectMapper JSON = new ObjectMapper();

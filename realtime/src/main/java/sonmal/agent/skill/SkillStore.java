@@ -125,6 +125,32 @@ public class SkillStore implements InitializingBean {
     /** s = skill, v = skill_version */
     public static final String VISIBLE = "v.version NOT LIKE '%+%' AND (v.status <> 'deployed' OR v.version = s.deployed_version)";
 
+    /** base 다음의 비어 있는 패치 번호: 1.0.0 → 1.0.1 (이미 있으면 1.0.2 …). */
+    public String nextVersion(String skillId, String base) {
+        int dot = base.lastIndexOf('.');
+        for (int n = Integer.parseInt(base.substring(dot + 1)) + 1; ; n++) {
+            String v = base.substring(0, dot + 1) + n;
+            if (content(skillId, v).isEmpty()) return v;
+        }
+    }
+
+    /** base 에서 문서는 그대로 두고 설정만 바꾼 새 버전(draft)을 저장한다. content 의 version 은 여기서 채운다. */
+    @Transactional
+    public void addVersion(String skillId, String version, String base, ObjectNode content, String origin) {
+        content.put("version", version);
+        db.sql("INSERT INTO skill_version (skill_id, version, status, content, base_version, origin) VALUES (?, ?, 'draft', ?::jsonb, ?, ?)")
+                .params(skillId, version, content.toString(), base, origin).update();
+        docs.copy(skillId, base, version);
+    }
+
+    /** 패치 시험용 임시 버전을 지운다. */
+    public void drop(String skillId, String version) {
+        if (!version.contains("+")) throw new IllegalArgumentException("정식 버전은 지우지 않는다: " + version);
+        db.sql("DELETE FROM doc_chunk WHERE skill_id = ? AND version = ?").params(skillId, version).update();
+        db.sql("DELETE FROM skill_version WHERE skill_id = ? AND version = ?").params(skillId, version).update();
+        versions.remove(skillId + "@" + version);
+    }
+
     /** 시험 결과를 배포 전 버전의 상태에 반영: 미달이면 blocked, 통과면 다시 draft(배포 대기). */
     public void evaluated(String skillId, String version, boolean passed) {
         db.sql("UPDATE skill_version SET status = ? WHERE skill_id = ? AND version = ? AND status <> 'deployed'")

@@ -194,6 +194,95 @@ paths:
               example: { items: [{ at: '2026-12-17T15:20:11+09:00', sessionId: S-20261217-0011, skillId: hospital, tool: welfare.search, allowed: false, durationMs: 0, resultCount: 0 }], page: 0, size: 20, total: 1 }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+  /api/feedback:
+    post:
+      summary: 12.6 개선 제안 보내기 (공무원 웹). 바로 202, 패치는 뒤에서 만든다
+      security: [{ deviceToken: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [source, text]
+              properties:
+                sessionId: { type: string, description: 선택. 상담 중이면 그 상담 }
+                source: { enum: [monitor_web, glass] }
+                text: { type: string, minLength: 1, maxLength: 1000 }
+                refs: { type: object, description: 선택. 없으면 직전 문장, properties: { captionId: { type: string }, confirmId: { type: string } } }
+            example: { sessionId: S-20261217-0007, source: monitor_web, text: 장애수당이랑 장애인연금 자꼬 헷갈려., refs: { captionId: C-0007-003 } }
+      responses:
+        '202':
+          description: 접수함
+          content: { application/json: { example: { feedbackId: FB-0112, status: analyzing } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/feedback/context:
+    get:
+      summary: 개선 제안에 같이 붙는 정보 미리보기 (공무원 웹). 명세서에 없어 새로 정함
+      security: [{ deviceToken: [] }]
+      parameters:
+        - { name: sessionId, in: query, required: true, schema: { type: string } }
+        - { name: captionId, in: query, schema: { type: string } }
+        - { name: confirmId, in: query, schema: { type: string } }
+      responses:
+        '200':
+          description: 가린 값. sentence 와 confirmation 은 없으면 키를 생략
+          content:
+            application/json:
+              example:
+                sentence: 장애수당 받고 싶어요.
+                confirmation: { confirmId: CF-0007-001, candidates: [[{ gloss: 장애수당, score: 0.55 }, { gloss: 장애인연금, score: 0.40 }]], outcome: confirmed, picked: [장애수당] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+  /api/admin/patches:
+    get:
+      summary: 12.6 패치 목록 (최근 것부터). 승인 대기 ready, 시험 실패 eval_failed, 사람 확인 필요 needs_input
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: status, in: query, schema: { $ref: '../contracts/ws/common.schema.json#/$defs/PatchStatus' } }
+        - { name: skillId, in: query, schema: { type: string } }
+        - { $ref: '#/components/parameters/page' }
+        - { $ref: '#/components/parameters/size' }
+      responses:
+        '200':
+          description: 성공
+          content: { application/json: { schema: { $ref: '#/components/schemas/PatchPage' } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/patches/{patchId}/approve:
+    post:
+      summary: 12.6 승인하고 적용. 새 버전을 배포하고 다음 상담부터 쓴다
+      description: ready 가 아니면 409 PATCH_NOT_READY, 그사이 배포 버전이 바뀌었으면 409 PATCH_CONFLICT
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: patchId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { comment: { type: string }, interpreterChecked: { type: boolean, description: review 에 interpreter 가 있으면 true 여야 함 } } }, example: { comment: 확인함, interpreterChecked: false } } } }
+      responses:
+        '200':
+          description: 적용됨
+          content: { application/json: { example: { patchId: PT-0031, status: applied, skillId: welfare-center, newVersion: 1.0.1, reloaded: true } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/patches/{patchId}/reject:
+    post:
+      summary: 12.6 반려
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: patchId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { reason: { type: string } } }, example: { reason: 이미 반영됨 } } } }
+      responses:
+        '200':
+          description: 반려됨
+          content: { application/json: { example: { patchId: PT-0031, status: rejected } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
   /api/admin/patches/{patchId}:
     get:
       summary: 12.6 패치 내용과 Eval 결과 (관리 웹 개선 제안 승인 화면)
@@ -379,6 +468,14 @@ components:
               glosses: { type: array, items: { type: string }, description: 고른 단어. confirmed 가 아니면 빈 배열 }
         needsReview: { type: boolean, description: 검수가 필요한 되묻기가 하나라도 있는지 }
         aiGenerated: { const: true }
+    PatchPage:
+      type: object
+      required: [items, page, size, total]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Patch' } }
+        page: { type: integer }
+        size: { type: integer }
+        total: { type: integer }
     Patch:
       type: object
       additionalProperties: false
@@ -403,6 +500,8 @@ components:
             status: { $ref: '../contracts/ws/common.schema.json#/$defs/EvalStatus' }
             accuracy: { type: number }
             highRiskRecall: { type: number }
+            mock: { type: boolean, description: 선택. true 면 실시간 mock 으로 낸 점수 }
+        newVersion: { type: string, description: 선택. 승인해서 만든 버전 }
         needs: { type: array, items: { type: object }, description: 사람이 해야 할 일. 없으면 빈 배열 }
         review:
           type: array

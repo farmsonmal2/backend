@@ -17,6 +17,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Component;
 import sonmal.agent.Masking;
 import sonmal.agent.RealtimePort;
+import sonmal.agent.llm.Llm;
 
 /** journal 모듈 (명세서 4.8, 12.4): 끝난 상담 → LLM 요약 → 검사·가림 → 저장 → journal.ready. */
 @Component
@@ -24,6 +25,7 @@ public class JournalWriter {
     private static final Logger log = LoggerFactory.getLogger(JournalWriter.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Pattern NUMBER = Pattern.compile("\\d+");
+    private static final String SCHEMA = "{\"type\":\"object\",\"properties\":{\"text\":{\"type\":\"string\"}},\"required\":[\"text\"],\"additionalProperties\":false}";
     private static final String RULES = """
             너는 공공 창구의 상담 기록을 정리한다. 사용자 메시지는 끝난 상담의 기록(JSON)이다.
             turns 의 speaker 는 deaf(농인 민원인) 또는 officer(공무원)이고, intents 는 안내한 상담, docs 는 안내한 서류다.
@@ -69,7 +71,7 @@ public class JournalWriter {
         record.set("docs", docs);
         record.set("turns", turns);
         try {
-            String s = llm.text(RULES + "\n창구 지시문:\n" + skill.path("instructions").asText(), record).strip();
+            String s = llm.json(RULES + "\n창구 지시문:\n" + skill.path("instructions").asText(), record, SCHEMA, 400).path("text").asText().strip();
             String problem = problem(s, record.toString(), skill.path("vocab"));
             if (problem == null) return s;
             log.warn("{} 상담일지 요약을 버림: {}", sessionId, problem);

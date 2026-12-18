@@ -1,0 +1,2 @@
+CREATE SEQUENCE feedback_no;
+CREATE SEQUENCE patch_no;

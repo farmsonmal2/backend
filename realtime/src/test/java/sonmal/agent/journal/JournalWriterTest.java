@@ -31,6 +31,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
 import sonmal.agent.RealtimePort;
 import sonmal.agent.TestDb;
+import sonmal.agent.llm.Llm;
 import sonmal.agent.skill.SkillFolder;
 import sonmal.realtime.RealtimeApplication;
 

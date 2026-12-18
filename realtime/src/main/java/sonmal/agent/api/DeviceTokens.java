@@ -33,6 +33,12 @@ class DeviceTokens {
             throw new AgentException("FORBIDDEN", "이 기기로는 볼 수 없어요.", false);
     }
 
+    /** 그 역할로 등록된 창구. 다른 역할의 토큰이면 FORBIDDEN. */
+    String counter(String token, String role) {
+        return matching(token).stream().filter(d -> d.role.equals(role)).map(Device::counter).findFirst()
+                .orElseThrow(() -> new AgentException("FORBIDDEN", "공무원 기기에서만 할 수 있어요.", false));
+    }
+
     private List<Device> matching(String token) {
         if (token == null) return List.of();
         byte[] t = token.getBytes(StandardCharsets.UTF_8);

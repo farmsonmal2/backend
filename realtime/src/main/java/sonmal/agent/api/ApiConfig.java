@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -42,7 +43,8 @@ class ApiConfig implements WebMvcConfigurer {
         private static final Map<String, Integer> STATUS = Map.ofEntries(
                 Map.entry("BAD_REQUEST", 400), Map.entry("UNAUTHORIZED", 401), Map.entry("FORBIDDEN", 403),
                 Map.entry("SESSION_NOT_FOUND", 404), Map.entry("JOURNAL_NOT_READY", 404),
-                Map.entry("EVAL_RUNNING", 409), Map.entry("EVAL_GATE_FAILED", 409));
+                Map.entry("EVAL_RUNNING", 409), Map.entry("EVAL_GATE_FAILED", 409),
+                Map.entry("PATCH_NOT_READY", 409), Map.entry("PATCH_CONFLICT", 409));
 
         record ErrorBody(String code, String message, boolean retryable) {}
 
@@ -51,7 +53,7 @@ class ApiConfig implements WebMvcConfigurer {
             return ResponseEntity.status(STATUS.getOrDefault(e.code(), 500)).body(new ErrorBody(e.code(), e.getMessage(), e.retryable()));
         }
 
-        @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class})
+        @ExceptionHandler({HttpMessageNotReadableException.class, MethodArgumentTypeMismatchException.class, MissingServletRequestParameterException.class})
         ResponseEntity<ErrorBody> unreadable(Exception e) {
             return ResponseEntity.badRequest().body(new ErrorBody("BAD_REQUEST", "요청 형식이 틀려요.", false));
         }

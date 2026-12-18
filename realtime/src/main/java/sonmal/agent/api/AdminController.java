@@ -29,6 +29,7 @@ import org.springframework.web.bind.annotation.RestController;
 import sonmal.agent.AgentException;
 import sonmal.agent.Masking;
 import sonmal.agent.eval.EvalRunner;
+import sonmal.agent.feedback.FeedbackService;
 import sonmal.agent.skill.SkillStore;
 import sonmal.agent.tools.ToolGateway;
 
@@ -42,8 +43,10 @@ class AdminController {
     private final SkillStore skills;
     private final ToolGateway tools;
     private final EvalRunner eval;
+    private final FeedbackService feedback;
 
-    AdminController(JdbcClient db, AdminAuth auth, SkillStore skills, ToolGateway tools, EvalRunner eval) {
+    AdminController(JdbcClient db, AdminAuth auth, SkillStore skills, ToolGateway tools, EvalRunner eval, FeedbackService feedback) {
+        this.feedback = feedback;
         this.eval = eval;
         this.db = db;
         this.auth = auth;
@@ -144,6 +147,54 @@ class AdminController {
             if (rs.getObject("responded_ms") != null) o.put("respondedMs", rs.getInt("responded_ms"));
             return o.put("needsReview", rs.getBoolean("needs_review"));
         });
+    }
+
+    private static final String PATCH = """
+            SELECT p.*, f.text AS feedback_text, e.status AS eval_status, e.metrics FROM patch p
+            LEFT JOIN feedback f USING (feedback_id) LEFT JOIN eval_run e ON e.run_id = p.eval_run_id WHERE\s""";
+    private static final RowMapper<ObjectNode> PATCH_ROW = (rs, n) -> {
+        ObjectNode o = JSON.createObjectNode().put("patchId", rs.getString("patch_id")).put("skillId", rs.getString("skill_id"))
+                .put("baseVersion", rs.getString("base_version")).put("fromFeedback", rs.getString("feedback_id"))
+                .put("feedbackText", rs.getString("feedback_text")).put("createdAt", iso(rs, "created_at")).put("status", rs.getString("status"));
+        o.set("changes", json(rs.getString("changes")));
+        o.set("evalCases", json(rs.getString("eval_cases")));
+        if (rs.getString("eval_run_id") != null) {
+            ObjectNode e = o.putObject("evalRun").put("runId", rs.getString("eval_run_id")).put("status", rs.getString("eval_status"));
+            if (rs.getString("metrics") != null) {
+                JsonNode m = json(rs.getString("metrics"));
+                for (String k : List.of("accuracy", "highRiskRecall", "mock")) if (m.has(k)) e.set(k, m.get(k));
+            }
+        }
+        o.set("needs", json(rs.getString("needs")));
+        o.set("review", json(rs.getString("review")));
+        if (rs.getString("new_version") != null) o.put("newVersion", rs.getString("new_version"));
+        return o;
+    };
+
+    /** 12.6 최근 것부터 */
+    @GetMapping("/patches")
+    JsonNode patches(@RequestParam(required = false) String status, @RequestParam(required = false) String skillId,
+                     @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
+        var where = new StringBuilder("true");
+        Map<String, Object> params = new HashMap<>();
+        filter(where, params, "p.status = :status", "status", status);
+        filter(where, params, "p.skill_id = :skillId", "skillId", skillId);
+        return page(PATCH + where, "created_at DESC, patch_id DESC", params, page, size, PATCH_ROW);
+    }
+
+    @GetMapping("/patches/{patchId}")
+    JsonNode patch(@PathVariable String patchId) {
+        return db.sql(PATCH + "p.patch_id = ?").param(patchId).query(PATCH_ROW).optional().orElseThrow(() -> bad("없는 패치예요: " + patchId));
+    }
+
+    @PostMapping("/patches/{patchId}/approve")
+    JsonNode approve(@PathVariable String patchId, @RequestBody JsonNode req) {
+        return feedback.approve(patchId, req.path("interpreterChecked").asBoolean(), req.path("comment").asText(null));
+    }
+
+    @PostMapping("/patches/{patchId}/reject")
+    JsonNode reject(@PathVariable String patchId, @RequestBody JsonNode req) {
+        return feedback.reject(patchId, req.path("reason").asText(null));
     }
 
     /** 5.8 */
