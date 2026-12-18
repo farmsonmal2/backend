@@ -65,6 +65,35 @@
           },
           "minItems": 120,
           "maxItems": 120
+        },
+        "expr": {
+          "description": "선택: 표정 값 (contracts/expr-mood.md). 사람별 기준선 대비 변화량, 눈 사이 거리 비율, 소수 3자리. 기준선 없음·얼굴 없음이면 키 없음",
+          "type": "object",
+          "properties": {
+            "browUp": {
+              "type": "number"
+            },
+            "browDown": {
+              "type": "number"
+            },
+            "eyeWide": {
+              "type": "number"
+            },
+            "headYaw": {
+              "type": "number"
+            },
+            "headPitch": {
+              "type": "number"
+            }
+          },
+          "required": [
+            "browUp",
+            "browDown",
+            "eyeWide",
+            "headYaw",
+            "headPitch"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [

@@ -1,0 +1,18 @@
+{
+  "version": "0.1",
+  "minExprCoverage": 0.5,
+  "question": {
+    "tailRatio": 0.5,
+    "browUpStrong": 0.06,
+    "browUpWeak": 0.03,
+    "eyeWideWithWeak": 0.05,
+    "minRunMs": 200
+  },
+  "negation": {
+    "smoothFrames": 3,
+    "minSwing": 0.08,
+    "minReversals": 2,
+    "windowMs": 1500
+  },
+  "lowConfMargin": 0.2
+}
