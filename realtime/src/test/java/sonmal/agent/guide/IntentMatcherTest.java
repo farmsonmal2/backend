@@ -44,5 +44,6 @@ class IntentMatcherTest {
     void hospitalTriggersInSentence() {
         assertEquals("register_visit", code(HOSPITAL, List.of(List.of("안녕하세요", "접수", "원하다"))));
         assertEquals(null, code(HOSPITAL, List.of(List.of("안녕하세요"))));
+        assertEquals("guide_department", code(HOSPITAL, List.of(List.of("접수", "원하다"), List.of("비염", "심하다", "오다"))), "10번");
     }
 }

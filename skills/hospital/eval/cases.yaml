@@ -1,4 +1,4 @@
-# 시연 시나리오 9~10 (병원)
+# 시연 시나리오 9~11 (병원)
 cases:
   - id: s9-register
     input:
@@ -6,7 +6,13 @@ cases:
     expect:
       keyWords: [접수]
       intent: register_visit
-  - id: s10-thanks
+  - id: s10-rhinitis
+    input:
+      glosses: [비염, 심하다, 오다]
+    expect:
+      keyWords: [비염]
+      intent: guide_department
+  - id: s11-thanks
     input:
       glosses: [감사]
     expect:
