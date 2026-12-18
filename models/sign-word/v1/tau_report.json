@@ -1,16 +1,16 @@
 {
- "nCorrect": 10,
+ "nCorrect": 11,
  "nWrong": 2,
  "correctTop1Pct": {
-  "5": 0.551,
-  "25": 0.783,
-  "50": 0.935
+  "5": 0.521,
+  "25": 0.809,
+  "50": 0.913
  },
- "tauLowSuggest": 0.551,
+ "tauLowSuggest": 0.521,
  "wrongTop1Pct": {
-  "50": 0.572,
-  "75": 0.63,
-  "95": 0.676
+  "50": 0.46,
+  "75": 0.485,
+  "95": 0.505
  },
- "tauMinSuggest": 0.572
+ "tauMinSuggest": 0.46
 }
