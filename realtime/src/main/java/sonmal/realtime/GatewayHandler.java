@@ -120,7 +120,7 @@ public class GatewayHandler extends TextWebSocketHandler {
         }
     }
 
-    // 테스트는 Spring 컨텍스트를 여러 개 띄운다. 컨텍스트마다 ORT 세션을 만들면 Windows 에서 다음 Tomcat listen 이 WSAEFAULT 로 깨져서 JVM 에 하나만 둔다
+    // 테스트는 Spring 컨텍스트를 여러 개 띄운다. 컨텍스트마다 모델을 다시 읽지 않게 JVM 에 하나만 둔다
     private static final Map<Path, WordModel> MODELS = new HashMap<>();
 
     private static synchronized WordModel loadModel(Path dir) throws Exception {
@@ -299,16 +299,8 @@ public class GatewayHandler extends TextWebSocketHandler {
             caption(counter, s, sentence, "withheld", null);
             return;
         }
-        List<String> glosses = sentence.glosses();
-        Map<String, String> risk = new HashMap<>();
-        try {
-            agent.vocab(skillId).path("vocab").forEach(v -> {
-                if (v.hasNonNull("highRiskType")) risk.put(v.get("gloss").asText(), v.get("highRiskType").asText());
-            });
-        } catch (RuntimeException e) {
-            log.warn("vocab unavailable for {}: {}", skillId, e.toString());
-        }
-        LlmClient.Draft draft = llm.glossToKorean(glosses, glosses.stream().filter(risk::containsKey).distinct().toList(), s.previous);
+        Set<String> risk = highRisk(skillId);
+        LlmClient.Draft draft = translate(sentence.glosses(), risk, s.previous);
 
         var req = JSON.createObjectNode().put("sessionId", s.id).put("captionId", sentence.captionId()).put("draftText", draft.text());
         var words = req.putArray("words");
@@ -337,7 +329,7 @@ public class GatewayHandler extends TextWebSocketHandler {
                 if (o != null) error(o, "AGENT_UNAVAILABLE", "에이전트가 응답하지 않아 기본 규칙으로 확인해요.", true, null);
             }
             v = null;
-            decision = sentence.words().stream().anyMatch(g -> g.top3().stream().anyMatch(cand -> risk.containsKey(cand.gloss())))
+            decision = sentence.words().stream().anyMatch(g -> g.top3().stream().anyMatch(cand -> risk.contains(cand.gloss())))
                     ? "confirm" : "pass";
         }
         switch (decision) {
@@ -361,6 +353,37 @@ public class GatewayHandler extends TextWebSocketHandler {
         }
     }
 
+
+    /** Skill 의 고위험 gloss. 어휘를 못 받으면 빈 집합 (고위험 단어 보존 검사 없이 문장을 만든다). */
+    private Set<String> highRisk(String skillId) {
+        Set<String> out = new HashSet<>();
+        try {
+            agent.vocab(skillId).path("vocab").forEach(v -> { if (v.hasNonNull("highRiskType")) out.add(v.get("gloss").asText()); });
+        } catch (RuntimeException e) {
+            log.warn("vocab unavailable for {}: {}", skillId, e.toString());
+        }
+        return out;
+    }
+
+    /** 7.2 문장 만들기. 고위험 단어는 keepAsIs 로 글자 그대로 남긴다. */
+    private LlmClient.Draft translate(List<String> glosses, Set<String> risk, String previous) {
+        return llm.glossToKorean(glosses, glosses.stream().filter(risk::contains).distinct().toList(), previous);
+    }
+
+    /** 4.10 test/translate: 세션 없이 문장 만들기만. */
+    LlmClient.Draft testTranslate(String skillId, List<String> glosses) {
+        return translate(glosses, highRisk(skillId), null);
+    }
+
+    /** 4.11 recognizer: 단어 모델이 빈 입력 하나를 추론할 수 있으면 up. */
+    boolean recognizerUp() {
+        try {
+            return model.logits(new float[Preprocess.T][Preprocess.F]).length == model.labels.size();
+        } catch (ai.onnxruntime.OrtException e) {
+            log.warn("recognizer health check failed: {}", e.toString());
+            return false;
+        }
+    }
 
     /** caption.show 를 두 화면에 (명세서 3.4). text 는 delivered·fallback 에서만. */
     private void caption(String counter, Session s, Sentence sentence, String status, String text) {

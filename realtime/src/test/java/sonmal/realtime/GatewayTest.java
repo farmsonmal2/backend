@@ -373,6 +373,19 @@ class GatewayTest {
         db.sql("UPDATE counter SET skill_id = 'welfare-center' WHERE counter_id = 'CC-103'").update();
     }
 
+    @Test
+    void testTranslateRunsRealSentencePipeline() throws Exception {
+        JsonNode req = JSON.readTree("{\"skillId\":\"welfare-center\",\"glosses\":[\"장애인연금\",\"신청\"]}");
+        JsonNode ok = realtime.testTranslate(req);
+        assertEquals(Set.of("text", "llmMs", "fallback"), keys(ok)); // 4.10, mock 표시 없음
+        assertEquals("장애인연금 신청요.", ok.get("text").asText());
+        assertFalse(ok.get("fallback").asBoolean());
+        llm.fails = true;
+        JsonNode fb = realtime.testTranslate(req);
+        assertTrue(fb.get("fallback").asBoolean());
+        assertEquals("장애인연금 신청", fb.get("text").asText());
+    }
+
     /** 손목 (x, 0.5) 한 개짜리 kp.frame payload. low=true 면 손목이 엉덩이보다 아래. */
     static String kp(long ts, boolean hands, double x, boolean low) {
         var pose = new double[75];

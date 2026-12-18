@@ -19,4 +19,7 @@ public interface RealtimePort {
 
     /** 4.10 Eval: {skillId, recordingPath} → {words, recognizeMs}. */
     JsonNode testRecognize(JsonNode req);
+
+    /** 4.11 /health 의 recognizer: 수어 단어 모델이 추론할 수 있는지. */
+    boolean recognizerUp();
 }

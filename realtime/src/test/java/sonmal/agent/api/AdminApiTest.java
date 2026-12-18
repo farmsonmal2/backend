@@ -191,6 +191,6 @@ class AdminApiTest extends ApiTestBase {
     @Test
     void healthNeedsNoLoginAndReportsParts() throws Exception {
         mvc.perform(get("/health")).andExpect(status().isOk()).andExpect(content().json("""
-                {"status":"degraded","components":{"db":"up","llm":"down","stt":"down","recognizer":"down"},"version":"1.0.0"}""", JsonCompareMode.STRICT));
+                {"status":"degraded","components":{"db":"up","llm":"down","stt":"down","recognizer":"up"},"version":"1.0.0"}""", JsonCompareMode.STRICT));
     }
 }

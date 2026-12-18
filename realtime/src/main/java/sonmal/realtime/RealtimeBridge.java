@@ -35,19 +35,21 @@ class RealtimeBridge implements RealtimePort {
         log.info("Skill {} {} 배포됨. 다음 연결·세션부터 새 버전", skillId, version);
     }
 
-    // ===== 여기부터 MOCK (유현이 실제 구현으로 바꿀 곳) =====
-    // 바꾼 뒤에는 응답의 "mock": true 를 빼 주세요. 그 값이 있으면 관리 웹 Eval 점수에 mock 표시가 붙어요.
-
-    /**
-     * 4.10 test/translate: {skillId, glosses} → {text, llmMs, fallback}.
-     * TODO(유현): 7.2 문장 생성(vLLM + 검사)을 그대로 불러 주세요. 지금은 7.2 의 대체 자막(단어를 빈칸으로 이음)만 돌려줘요.
-     */
+    /** 4.10 test/translate: {skillId, glosses} → {text, llmMs, fallback}. 실제 7.2 문장 만들기 (vLLM + 검사, 실패하면 대체 자막). */
     @Override
     public JsonNode testTranslate(JsonNode req) {
         List<String> glosses = new ArrayList<>();
         req.path("glosses").forEach(g -> glosses.add(g.asText()));
-        return JSON.createObjectNode().put("text", String.join(" ", glosses)).put("llmMs", 0).put("fallback", true).put("mock", true);
+        long t = System.nanoTime();
+        LlmClient.Draft d = gateway.testTranslate(req.path("skillId").asText(), glosses);
+        return JSON.createObjectNode().put("text", d.text()).put("llmMs", (System.nanoTime() - t) / 1_000_000).put("fallback", d.fallback());
     }
+
+    @Override
+    public boolean recognizerUp() { return gateway.recognizerUp(); }
+
+    // ===== 여기부터 MOCK (유현이 실제 구현으로 바꿀 곳) =====
+    // 바꾼 뒤에는 응답의 "mock": true 를 빼 주세요. 그 값이 있으면 관리 웹 Eval 점수에 mock 표시가 붙어요.
 
     /**
      * 4.10 test/recognize: {skillId, recordingPath} → {words, recognizeMs}.

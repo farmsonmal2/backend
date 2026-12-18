@@ -24,7 +24,7 @@ import sonmal.agent.TestDb;
 import sonmal.agent.skill.SkillStore;
 import sonmal.realtime.RealtimeApplication;
 
-/** 실시간 mock(RealtimeBridge)을 그대로 쓰고, 틀린 문장이 필요할 때만 바꾼다. */
+/** 실시간(RealtimeBridge)을 그대로 쓰고, 틀린 문장이 필요할 때만 바꾼다. 테스트에는 LLM 이 없어 문장은 대체 자막이다. */
 @SpringBootTest(classes = RealtimeApplication.class, webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(TestDb.class)
 class EvalDeployTest {
@@ -50,12 +50,13 @@ class EvalDeployTest {
     }
 
     @Test
-    void bundledSkillsPassWithMockAndAreMarked() {
+    void bundledSkillsPassWithRealTranslate() {
         for (String s : new String[] {W, "hospital"}) {
             ObjectNode r = eval.score(skills.deployed(s).orElseThrow());
             assertTrue(r.get("failures").isEmpty(), r.toString());
             assertEquals(1.0, r.at("/metrics/accuracy").asDouble());
-            assertTrue(r.at("/metrics/mock").asBoolean());
+            // test/translate 가 실제 구현이 됐고 번들 Eval 에는 녹화(test/recognize mock) 문항이 없어 임시 점수가 아니다
+            assertFalse(r.at("/metrics/mock").asBoolean());
             assertTrue(EvalRunner.passed(r.get("metrics")));
         }
     }

@@ -14,6 +14,7 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+import sonmal.agent.RealtimePort;
 import sonmal.agent.llm.Llm;
 
 /** 4.11 GET /health. 인증이 없으므로 up/down 만 알려 주고, 자주 불려도 실제 확인은 5초에 한 번만 한다. */
@@ -27,13 +28,13 @@ class HealthController {
     private JsonNode last;
     private long checkedAt;
 
-    HealthController(JdbcClient db, Llm llm, @Value("${sonmal.version}") String version) {
+    HealthController(JdbcClient db, Llm llm, RealtimePort realtime, @Value("${sonmal.version}") String version) {
         this.version = version;
         checks.put("db", () -> db.sql("SELECT 1").query(Integer.class).single() == 1);
         checks.put("llm", llm::up);
-        // TODO(유현): 음성 인식과 수어 인식이 생기면 실제 확인으로 바꿔 주세요. 지금은 없으므로 down
+        // TODO(유현): 음성 인식이 생기면 실제 확인으로 바꿔 주세요. 지금은 없으므로 down
         checks.put("stt", () -> false);
-        checks.put("recognizer", () -> false);
+        checks.put("recognizer", realtime::recognizerUp);
     }
 
     @GetMapping("/health")
