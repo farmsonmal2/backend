@@ -36,7 +36,7 @@ class EvalDeployTest {
     @MockitoSpyBean RealtimePort realtime;
 
     void addVersion(String version) {
-        db.sql("INSERT INTO skill_version (skill_id, version, status, content, origin) SELECT skill_id, ?, 'draft', jsonb_set(content, '{version}', to_jsonb(?::text)), 'admin' FROM skill_version WHERE skill_id = ? AND version = '1.1.0'")
+        db.sql("INSERT INTO skill_version (skill_id, version, status, content, origin) SELECT skill_id, ?, 'draft', jsonb_set(content, '{version}', to_jsonb(?::text)), 'admin' FROM skill_version WHERE skill_id = ? AND version = '1.2.0'")
                 .params(version, version, W).update();
         db.sql("UPDATE skill_version SET created_at = now() + interval '1 hour' WHERE version = ?").param(version).update();
     }
@@ -88,33 +88,33 @@ class EvalDeployTest {
     @Test
     @Transactional
     void failedEvalBlocksDeploy() {
-        addVersion("1.1.1");
+        addVersion("1.2.1");
         badSentences();
-        String run = eval.begin(W, "1.1.1");
+        String run = eval.begin(W, "1.2.1");
         assertEquals("EVAL_RUNNING", assertThrows(AgentException.class, () -> eval.deploy(W, run)).code());
-        assertFalse(eval.execute(run, W, "1.1.1"));
-        assertEquals("blocked", status("1.1.1"));
+        assertFalse(eval.execute(run, W, "1.2.1"));
+        assertEquals("blocked", status("1.2.1"));
         var e = assertThrows(AgentException.class, () -> eval.deploy(W, run));
         assertEquals("EVAL_GATE_FAILED", e.code());
         assertTrue(e.getMessage().contains("정확도"), e.getMessage());
-        assertEquals("1.1.0", skills.deployedVersion(W).orElseThrow());
+        assertEquals("1.2.0", skills.deployedVersion(W).orElseThrow());
         assertEquals("BAD_REQUEST", assertThrows(AgentException.class, () -> eval.deploy("hospital", run)).code());
-        assertEquals("BAD_REQUEST", assertThrows(AgentException.class, () -> eval.rollback(W, "1.1.1")).code(), "배포된 적 없는 버전으로 못 되돌린다");
+        assertEquals("BAD_REQUEST", assertThrows(AgentException.class, () -> eval.rollback(W, "1.2.1")).code(), "배포된 적 없는 버전으로 못 되돌린다");
     }
 
     @Test
     @Transactional
     void passedEvalDeploysAndRollsBack() {
-        addVersion("1.1.1");
-        assertEquals("1.1.1", skills.latestVersion(W).orElseThrow());
-        String run = eval.begin(W, "1.1.1");
-        assertTrue(eval.execute(run, W, "1.1.1"));
-        assertEquals("1.1.0", eval.deploy(W, run).get("previousVersion").asText());
-        assertEquals("1.1.1", skills.deployedVersion(W).orElseThrow());
-        verify(realtime).reloadSkill(W, "1.1.1");
-        eval.rollback(W, "1.1.0");
-        assertEquals("1.1.0", skills.deployedVersion(W).orElseThrow());
-        assertEquals("1.1.0", skills.latestVersion(W).orElseThrow(), "되돌린 뒤에는 지금 쓰는 버전을 보여 준다");
+        addVersion("1.2.1");
+        assertEquals("1.2.1", skills.latestVersion(W).orElseThrow());
+        String run = eval.begin(W, "1.2.1");
+        assertTrue(eval.execute(run, W, "1.2.1"));
+        assertEquals("1.2.0", eval.deploy(W, run).get("previousVersion").asText());
+        assertEquals("1.2.1", skills.deployedVersion(W).orElseThrow());
+        verify(realtime).reloadSkill(W, "1.2.1");
+        eval.rollback(W, "1.2.0");
+        assertEquals("1.2.0", skills.deployedVersion(W).orElseThrow());
+        assertEquals("1.2.0", skills.latestVersion(W).orElseThrow(), "되돌린 뒤에는 지금 쓰는 버전을 보여 준다");
         assertEquals(2L, db.sql("SELECT count(*) FROM audit_log WHERE action IN ('skill.deploy', 'skill.rollback')").query(Long.class).single());
     }
 
@@ -128,7 +128,7 @@ class EvalDeployTest {
             s = db.sql("SELECT status FROM eval_run WHERE run_id = ?").param(run).query(String.class).single();
         }
         assertEquals("passed", s);
-        String stuck = eval.begin("hospital", "0.4.0");
+        String stuck = eval.begin("hospital", "0.5.0");
         assertEquals("EVAL_RUNNING", assertThrows(AgentException.class, () -> eval.start("hospital")).code());
         eval.afterPropertiesSet(); // 서버를 다시 켠 것과 같다
         assertEquals("failed", db.sql("SELECT status FROM eval_run WHERE run_id = ?").param(stuck).query(String.class).single());

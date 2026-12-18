@@ -58,14 +58,14 @@ class SkillBuilderTest {
     void composeMakesDraftThatCanBeEvaluatedAndDeployed() throws Exception {
         JsonNode r = builder.compose("welfare-center", json("""
                 {"features":["confirm","doc-guide","journal","summary-card"],"providers":{"generator":"gloss-join"},"policy":{"confirm":{"mode":"strict","timeoutMs":20000}}}"""));
-        assertEquals("1.1.1", r.get("version").asText());
-        assertEquals("1.1.0", skills.deployedVersion("welfare-center").orElseThrow(), "저장만으로는 운영에 안 쓴다");
+        assertEquals("1.2.1", r.get("version").asText());
+        assertEquals("1.2.0", skills.deployedVersion("welfare-center").orElseThrow(), "저장만으로는 운영에 안 쓴다");
         JsonNode c = builder.composition("welfare-center");
-        assertEquals("1.1.1", c.get("version").asText());
+        assertEquals("1.2.1", c.get("version").asText());
         assertEquals("strict", c.at("/policy/confirm/mode").asText());
         assertEquals(3, c.at("/policy/confirm/maxQueue").asInt(), "안 보낸 값은 그대로");
-        String run = eval.begin("welfare-center", "1.1.1");
-        assertTrue(eval.execute(run, "welfare-center", "1.1.1"));
+        String run = eval.begin("welfare-center", "1.2.1");
+        assertTrue(eval.execute(run, "welfare-center", "1.2.1"));
         eval.deploy("welfare-center", run);
         assertEquals("summary-card", agent.skillInfo("welfare-center").at("/features/3").asText());
     }

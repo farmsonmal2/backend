@@ -1,7 +1,7 @@
 ---
 skillId: hospital
 name: 병원 원무 창구
-version: 0.4.0
+version: 0.5.0
 description: 병원 원무 창구에서 접수·수납 상담을 돕는다
 thresholds:
   tauMin: 0.35

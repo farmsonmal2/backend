@@ -56,6 +56,7 @@ class GatewayTest {
         for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-114", "CC-115", "CC-116", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
+        r.add("sonmal.model-dir", () -> "../models/sign-word/v0"); // 이 테스트는 4단어짜리 v0 모델에 맞춰 쓰였다
         r.add("sonmal.llm-url", () -> "http://localhost:" + llm.port());
         r.add("sonmal.stt-url", () -> "http://localhost:" + stt.getAddress().getPort());
         r.add("sonmal.stt-key", () -> "test-stt-key");
@@ -159,7 +160,7 @@ class GatewayTest {
         assertEquals(1, hello.get("seq").asInt());
         assertEquals("○○동 주민센터 3번 창구", hello.at("/payload/counter/name").asText());
         assertEquals("주민센터 복지 상담", hello.at("/payload/skill/name").asText());
-        assertEquals("1.1.0", hello.at("/payload/skill/version").asText());
+        assertEquals("1.2.0", hello.at("/payload/skill/version").asText());
         c.ws.close();
     }
 
@@ -377,9 +378,9 @@ class GatewayTest {
         db.sql("INSERT INTO skill (skill_id, name) VALUES ('summary-test', 'x') ON CONFLICT DO NOTHING").update();
         db.sql("""
                 INSERT INTO skill_version (skill_id, version, status, content, origin)
-                SELECT 'summary-test', '1.1.0', 'deployed', content || '{"skillId":"summary-test","features":["confirm","doc-guide","journal","summary-card"]}', 'admin'
-                FROM skill_version WHERE skill_id = 'welfare-center' AND version = '1.1.0' ON CONFLICT DO NOTHING""").update();
-        db.sql("UPDATE skill SET deployed_version = '1.1.0' WHERE skill_id = 'summary-test'").update();
+                SELECT 'summary-test', '1.2.0', 'deployed', content || '{"skillId":"summary-test","features":["confirm","doc-guide","journal","summary-card"]}', 'admin'
+                FROM skill_version WHERE skill_id = 'welfare-center' AND version = '1.2.0' ON CONFLICT DO NOTHING""").update();
+        db.sql("UPDATE skill SET deployed_version = '1.2.0' WHERE skill_id = 'summary-test'").update();
         db.sql("UPDATE counter SET skill_id = 'summary-test' WHERE counter_id = 'CC-103'").update();
         var o = officer("CC-103");
         var t = tablet("CC-103");

@@ -1,7 +1,7 @@
 ---
 skillId: welfare-center
 name: 주민센터 복지 상담
-version: 1.1.0
+version: 1.2.0
 description: 주민센터 복지 창구에서 장애인 급여 신청 상담을 돕는다
 thresholds:
   tauMin: 0.35

@@ -17,3 +17,19 @@ cases:
       glosses: [감사]
     expect:
       keyWords: [감사]
+  # 녹화부터 인식 → 문장까지 (학습에 안 쓴 P01 05번). 말끝이 바뀌는 단어는 바뀌지 않는 글자만 본다
+  - id: rec-want
+    input:
+      recording: eval/recordings/원하다__P01__05.kp.json
+    expect:
+      keyWords: [원]
+  - id: rec-dont-know
+    input:
+      recording: eval/recordings/모르다__P01__05.kp.json
+    expect:
+      keyWords: [모르]
+  - id: rec-thanks
+    input:
+      recording: eval/recordings/감사__P01__05.kp.json
+    expect:
+      keyWords: [감사]

@@ -19,7 +19,7 @@ public class SkillFolderTest {
     void readsRealWelfareCenter() {
         JsonNode c = SkillFolder.read(SKILLS.resolve("welfare-center"));
         assertEquals("welfare-center", c.get("skillId").asText());
-        assertEquals("1.1.0", c.get("version").asText());
+        assertEquals("1.2.0", c.get("version").asText());
         assertEquals(0.35, c.at("/thresholds/tauMin").asDouble());
         JsonNode pension = c.get("vocab").get(0);
         assertEquals("장애인연금", pension.get("gloss").asText());

@@ -56,7 +56,7 @@ class AgentSessionTest {
     void startReturnsSkillAndIsIdempotent() throws Exception {
         JsonNode r = start("S-20261217-0007", "CC-003", "welfare-center");
         assertEquals("주민센터 복지 상담", r.at("/skill/name").asText());
-        assertEquals("1.1.0", r.at("/skill/version").asText());
+        assertEquals("1.2.0", r.at("/skill/version").asText());
         assertEquals(r, start("S-20261217-0007", "CC-003", "welfare-center"));
         assertEquals(1L, db.sql("SELECT count(*) FROM session WHERE session_id = 'S-20261217-0007'").query(Long.class).single());
     }

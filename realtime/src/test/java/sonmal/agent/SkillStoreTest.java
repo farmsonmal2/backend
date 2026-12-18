@@ -39,8 +39,8 @@ class SkillStoreTest {
     void foldersAreRegisteredAndFirstVersionDeployed() {
         store.load();
         store.load(); // 두 번 돌려도 같다
-        assertEquals("1.1.0", store.deployedVersion("welfare-center").orElseThrow());
-        assertEquals("0.4.0", store.deployedVersion("hospital").orElseThrow());
+        assertEquals("1.2.0", store.deployedVersion("welfare-center").orElseThrow());
+        assertEquals("0.5.0", store.deployedVersion("hospital").orElseThrow());
         assertEquals(1L, db.sql("SELECT count(*) FROM skill_version WHERE skill_id = 'welfare-center'").query(Long.class).single());
         assertEquals("deployed", db.sql("SELECT status FROM skill_version WHERE skill_id = 'hospital'").query(String.class).single());
     }
@@ -60,7 +60,7 @@ class SkillStoreTest {
     void vocabMatchesSpecShape() {
         store.load();
         JsonNode v = agent.vocab("welfare-center");
-        assertEquals("1.1.0", v.get("version").asText());
+        assertEquals("1.2.0", v.get("version").asText());
         assertEquals(0.70, v.at("/thresholds/tauLow").asDouble());
         JsonNode pension = v.at("/vocab/0");
         assertEquals("장애인연금", pension.get("gloss").asText());

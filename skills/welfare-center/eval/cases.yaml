@@ -40,3 +40,46 @@ cases:
       glosses: [감사]
     expect:
       keyWords: [감사]
+  # 녹화부터 인식 → 문장까지 (학습에 안 쓴 P01 05번). 말끝이 바뀌는 단어는 바뀌지 않는 글자만 본다
+  - id: rec-pension
+    input:
+      recording: eval/recordings/장애인연금__P01__05.kp.json
+    expect:
+      keyWords: [장애인연금]
+      highRisk: [장애인연금]
+  - id: rec-allowance
+    input:
+      recording: eval/recordings/장애수당__P01__05.kp.json
+    expect:
+      keyWords: [장애수당]
+      highRisk: [장애수당]
+  - id: rec-consult
+    input:
+      recording: eval/recordings/상담__P01__05.kp.json
+    expect:
+      keyWords: [상담]
+  - id: rec-how
+    input:
+      recording: eval/recordings/어떻게__P01__05.kp.json
+    expect:
+      keyWords: [어떻게]
+  - id: rec-how-much
+    input:
+      recording: eval/recordings/얼마__P01__05.kp.json
+    expect:
+      keyWords: [얼마]
+  - id: rec-want
+    input:
+      recording: eval/recordings/원하다__P01__05.kp.json
+    expect:
+      keyWords: [원]
+  - id: rec-dont-know
+    input:
+      recording: eval/recordings/모르다__P01__05.kp.json
+    expect:
+      keyWords: [모르]
+  - id: rec-thanks
+    input:
+      recording: eval/recordings/감사__P01__05.kp.json
+    expect:
+      keyWords: [감사]
