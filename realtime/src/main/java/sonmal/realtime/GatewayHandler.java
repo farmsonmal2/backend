@@ -681,6 +681,9 @@ public class GatewayHandler extends TextWebSocketHandler {
         send(c, "recog.partial", s.id, p);
     }
 
+    /** 새 Skill 이 배포되면 (4.12) 다음 단어에서 어휘를 다시 받는다. */
+    void forgetVocab(String skillId) { allowed.remove(skillId); }
+
     /** Skill 어휘의 modelIndex 집합. 6.4 대조에 실패하면 빈 집합(인식 결과를 내지 않음)으로 두고 로그를 남긴다. */
     private Set<Integer> allowed(String skillId) {
         Set<Integer> ids = allowed.computeIfAbsent(skillId, id -> {

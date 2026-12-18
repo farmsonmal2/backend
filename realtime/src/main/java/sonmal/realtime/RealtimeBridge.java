@@ -29,10 +29,11 @@ class RealtimeBridge implements RealtimePort {
         return gateway.push(sessionId, target, type, p);
     }
 
-    /** 실시간 서버는 아직 Skill 을 캐시하지 않는다 (hello 때마다 에이전트에 묻는다). 인식기가 vocab 을 들고 있게 되면 여기서 다시 받는다. */
+    /** 4.12 새 Skill 배포: 인식기가 들고 있는 어휘(modelIndex) 캐시를 비워 다음 단어부터 새 어휘로 대조한다. hello·문장 만들기는 매번 에이전트에 묻는다. */
     @Override
     public void reloadSkill(String skillId, String version) {
-        log.info("Skill {} {} 배포됨. 다음 연결·세션부터 새 버전", skillId, version);
+        gateway.forgetVocab(skillId);
+        log.info("Skill {} {} 배포됨. 어휘는 다음 단어부터, Skill 정보는 다음 연결·세션부터 새 버전", skillId, version);
     }
 
     /** 4.10 test/translate: {skillId, glosses} → {text, llmMs, fallback}. 실제 7.2 문장 만들기 (vLLM + 검사, 실패하면 대체 자막). */

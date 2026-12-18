@@ -53,7 +53,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-404", "HP-001"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
         r.add("sonmal.llm-url", () -> "http://localhost:" + llm.port());
@@ -77,7 +77,7 @@ class GatewayTest {
     /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
     @BeforeEach
     void counters() {
-        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112"})
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-113"})
             db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
     }
 
@@ -445,6 +445,38 @@ class GatewayTest {
         o.until("session.ended");
         o.ws.close();
         t.ws.close();
+    }
+
+    @Test
+    void deployedSkillVocabIsUsedWithoutRestart() throws Exception {
+        verifyAnswers("{\"decision\":\"pass\",\"rule\":4}");
+        // 장애인연금을 modelIndex 1 로 적은 어휘: labels.json 과 안 맞아 인식 결과를 내지 않는다 (6.4)
+        doReturn(JSON.readTree("""
+                {"skillId":"welfare-center","version":"9.9.9","vocab":[
+                {"gloss":"장애인연금","label":"장애인연금","modelIndex":1,"confusable":[]}],"fingerspell":{}}""")).when(agent).vocab("welfare-center");
+        realtime.reloadSkill("welfare-center", "9.9.9");
+        try {
+            var o = officer("CC-113");
+            var t = tablet("CC-113");
+            t.until("hello");
+            o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+            String sid = o.until("session.started").get("sessionId").asText();
+            long ts = 1000;
+            for (int i = 0; i < 20; i++, ts += 33) o.send("kp.frame", sid, kp(ts, true, 0.3 + i * 0.01, false));
+            for (int i = 0; i < 40; i++, ts += 33) o.send("kp.frame", sid, kp(ts, false, 0, false));
+            o.send("ping", null, "{}");
+            for (JsonNode n; !(n = o.next()).get("type").asText().equals("pong"); )
+                assertFalse(n.get("type").asText().equals("recog.partial"), "mismatched vocab must not recognize: " + n);
+
+            useModelV0Vocab(); // 고친 어휘를 배포
+            realtime.reloadSkill("welfare-center", "1.0.0");
+            for (int i = 0; i < 20; i++, ts += 33) o.send("kp.frame", sid, kp(ts, true, 0.3 + i * 0.01, false));
+            for (int i = 0; i < 40; i++, ts += 33) o.send("kp.frame", sid, kp(ts, false, 0, false));
+            assertTrue(Set.of("장애인연금", "장애수당", "신청").contains(o.until("recog.partial").at("/payload/glosses/0").asText()));
+            end(o, t, sid);
+        } finally {
+            realtime.reloadSkill("welfare-center", "test"); // 다른 테스트에 틀린 어휘가 남지 않게
+        }
     }
 
     @Test
