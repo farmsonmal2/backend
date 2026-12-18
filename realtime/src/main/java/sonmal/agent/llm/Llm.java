@@ -56,7 +56,7 @@ public class Llm {
         if (!configured()) return false;
         if (claude != null) {
             try {
-                claude.models().retrieve(model, options(Duration.ofMillis(700)));
+                claude.models().retrieve(model, options(Duration.ofMillis(2500))); // /health 가 뒤에서 3초까지 기다린다
                 return true;
             } catch (AnthropicException e) {
                 return false;

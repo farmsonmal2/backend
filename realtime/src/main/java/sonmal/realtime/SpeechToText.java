@@ -52,7 +52,7 @@ class SpeechToText {
     boolean up() {
         if (!configured()) return false;
         try {
-            return http.send(HttpRequest.newBuilder(URI.create(url + "/v1/operations?key=" + enc(key))).timeout(Duration.ofMillis(700)).GET().build(),
+            return http.send(HttpRequest.newBuilder(URI.create(url + "/v1/operations?key=" + enc(key))).timeout(Duration.ofMillis(2500)).GET().build(),
                     HttpResponse.BodyHandlers.discarding()).statusCode() == 200;
         } catch (IOException e) {
             return false;
