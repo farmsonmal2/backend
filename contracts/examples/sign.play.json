@@ -1,0 +1,45 @@
+{
+  "type": "sign.play",
+  "v": 1,
+  "seq": 81,
+  "ts": 1765950105600,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "playId": "P-0007-005",
+    "utteranceId": "U-0007-005",
+    "turnId": "T-0007-005",
+    "text": "신분증과 통장 사본을 가지고 오셨나요?",
+    "easyText": "신분증, 통장 사본 가져오셨어요?",
+    "clips": [
+      {
+        "gloss": "신분증",
+        "kind": "word",
+        "label": "신분증",
+        "clipUrl": "/media/clips/welfare-center/id-card.mp4",
+        "durationMs": 1400
+      },
+      {
+        "gloss": "통장",
+        "kind": "word",
+        "label": "통장",
+        "clipUrl": "/media/clips/welfare-center/bankbook.mp4",
+        "durationMs": 1200
+      },
+      {
+        "gloss": "사본",
+        "kind": "word",
+        "label": "사본",
+        "clipUrl": "/media/clips/welfare-center/copy.mp4",
+        "durationMs": 1100
+      },
+      {
+        "gloss": "가져오다",
+        "kind": "word",
+        "label": "가져오다",
+        "clipUrl": "/media/clips/welfare-center/bring.mp4",
+        "durationMs": 1300
+      }
+    ],
+    "totalMs": 5000
+  }
+}

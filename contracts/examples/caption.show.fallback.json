@@ -1,0 +1,20 @@
+{
+  "type": "caption.show",
+  "v": 1,
+  "seq": 61,
+  "ts": 1765950090500,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-004",
+    "turnId": "T-0007-004",
+    "direction": "deaf_to_officer",
+    "status": "fallback",
+    "text": "서류 무엇 필요",
+    "glosses": [
+      "서류",
+      "무엇",
+      "필요"
+    ],
+    "speak": true
+  }
+}

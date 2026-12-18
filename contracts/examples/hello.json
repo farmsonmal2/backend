@@ -1,0 +1,29 @@
+{
+  "type": "hello",
+  "v": 1,
+  "seq": 1,
+  "ts": 1765950000000,
+  "payload": {
+    "role": "officer",
+    "counter": {
+      "counterId": "CC-003",
+      "name": "○○동 주민센터 3번 창구"
+    },
+    "skill": {
+      "skillId": "welfare-center",
+      "name": "주민센터 복지 상담",
+      "version": "1.0.0"
+    },
+    "peer": {
+      "officer": true,
+      "tablet": true
+    },
+    "config": {
+      "kpFpsActive": 30,
+      "kpFpsIdle": 2,
+      "confirmTimeoutMs": 15000,
+      "pingIntervalMs": 10000,
+      "serverTs": 1765950000000
+    }
+  }
+}

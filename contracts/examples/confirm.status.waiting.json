@@ -1,0 +1,14 @@
+{
+  "type": "confirm.status",
+  "v": 1,
+  "seq": 48,
+  "ts": 1765950060820,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "confirmId": "CF-0007-001",
+    "captionId": "C-0007-003",
+    "state": "waiting",
+    "itemCount": 1,
+    "remainingMs": 15000
+  }
+}

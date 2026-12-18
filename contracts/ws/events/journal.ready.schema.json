@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/journal.ready.schema.json",
+  "title": "journal.ready",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "journal.ready"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "journalId": {
+          "$ref": "../common.schema.json#/$defs/JournalId"
+        },
+        "sessionId": {
+          "$ref": "../common.schema.json#/$defs/SessionId"
+        }
+      },
+      "required": [
+        "journalId",
+        "sessionId"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

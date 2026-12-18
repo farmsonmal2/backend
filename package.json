@@ -1,0 +1,11 @@
+{
+  "name": "farmsonmal2-backend",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "contracts:check": "node contracts/check.mjs"
+  },
+  "devDependencies": {
+    "ajv": "^8.17.1"
+  }
+}

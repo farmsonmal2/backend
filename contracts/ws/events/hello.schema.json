@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/hello.schema.json",
+  "title": "hello",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "hello"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "role": {
+          "$ref": "../common.schema.json#/$defs/Role"
+        },
+        "counter": {
+          "type": "object",
+          "properties": {
+            "counterId": {
+              "$ref": "../common.schema.json#/$defs/CounterId"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "counterId",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "skill": {
+          "$ref": "../common.schema.json#/$defs/Skill"
+        },
+        "activeSessionId": {
+          "$ref": "../common.schema.json#/$defs/SessionId"
+        },
+        "peer": {
+          "type": "object",
+          "properties": {
+            "officer": {
+              "type": "boolean"
+            },
+            "tablet": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "officer",
+            "tablet"
+          ],
+          "additionalProperties": false
+        },
+        "config": {
+          "type": "object",
+          "properties": {
+            "kpFpsActive": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "kpFpsIdle": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "confirmTimeoutMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "pingIntervalMs": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "serverTs": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "kpFpsActive",
+            "kpFpsIdle",
+            "confirmTimeoutMs",
+            "pingIntervalMs",
+            "serverTs"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "role",
+        "counter",
+        "skill",
+        "peer",
+        "config"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false
+}

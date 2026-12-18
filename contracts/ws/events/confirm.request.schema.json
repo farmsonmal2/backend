@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/confirm.request.schema.json",
+  "title": "confirm.request",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "confirm.request"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "confirmId": {
+          "$ref": "../common.schema.json#/$defs/ConfirmId"
+        },
+        "captionId": {
+          "$ref": "../common.schema.json#/$defs/CaptionId"
+        },
+        "draftText": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "../common.schema.json#/$defs/ConfirmItem"
+          },
+          "minItems": 1
+        },
+        "timeoutMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "expiresAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "confirmId",
+        "captionId",
+        "draftText",
+        "items",
+        "timeoutMs",
+        "expiresAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

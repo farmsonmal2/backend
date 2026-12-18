@@ -1,0 +1,11 @@
+{
+  "type": "confirm.closed",
+  "v": 1,
+  "seq": 50,
+  "ts": 1765950066040,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "confirmId": "CF-0007-001",
+    "outcome": "confirmed"
+  }
+}

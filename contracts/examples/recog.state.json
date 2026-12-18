@@ -1,0 +1,11 @@
+{
+  "type": "recog.state",
+  "v": 1,
+  "seq": 41,
+  "ts": 1765950057000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "state": "signing",
+    "handsInFrame": true
+  }
+}

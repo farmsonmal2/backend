@@ -1,0 +1,40 @@
+{
+  "type": "confirm.request",
+  "v": 1,
+  "seq": 46,
+  "ts": 1765950060810,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "confirmId": "CF-0007-001",
+    "captionId": "C-0007-003",
+    "draftText": "장애인연금을 신청하려고 왔어요.",
+    "items": [
+      {
+        "itemId": "w0",
+        "i": 0,
+        "reason": "high_risk",
+        "highRiskType": "benefit",
+        "candidates": [
+          {
+            "candId": "c1",
+            "gloss": "장애인연금",
+            "label": "장애인연금",
+            "clipUrl": "/media/clips/welfare-center/disability-pension.mp4",
+            "thumbUrl": "/media/thumbs/welfare-center/disability-pension.jpg",
+            "score": 0.612
+          },
+          {
+            "candId": "c2",
+            "gloss": "장애수당",
+            "label": "장애수당",
+            "clipUrl": "/media/clips/welfare-center/disability-allowance.mp4",
+            "thumbUrl": "/media/thumbs/welfare-center/disability-allowance.jpg",
+            "score": 0.301
+          }
+        ]
+      }
+    ],
+    "timeoutMs": 15000,
+    "expiresAt": 1765950075810
+  }
+}

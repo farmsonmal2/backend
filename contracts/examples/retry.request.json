@@ -1,0 +1,12 @@
+{
+  "type": "retry.request",
+  "v": 1,
+  "seq": 70,
+  "ts": 1765950120300,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-006",
+    "reason": "RECOGNITION_LOW",
+    "message": "수어를 알아보지 못했어요. 다시 한 번 해 주세요."
+  }
+}

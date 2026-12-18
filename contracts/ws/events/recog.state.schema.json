@@ -1,0 +1,36 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/recog.state.schema.json",
+  "title": "recog.state",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "recog.state"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "state": {
+          "$ref": "../common.schema.json#/$defs/RecogState"
+        },
+        "handsInFrame": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "state",
+        "handsInFrame"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,76 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/doc.cards.schema.json",
+  "title": "doc.cards",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "doc.cards"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "turnId": {
+          "$ref": "../common.schema.json#/$defs/TurnId"
+        },
+        "intent": {
+          "type": "object",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "label": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "code",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        "service": {
+          "type": "object",
+          "properties": {
+            "serviceId": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "serviceId",
+            "name"
+          ],
+          "additionalProperties": false
+        },
+        "cards": {
+          "type": "array",
+          "items": {
+            "$ref": "../common.schema.json#/$defs/DocCard"
+          }
+        },
+        "cached": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "turnId",
+        "intent",
+        "cards",
+        "cached"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

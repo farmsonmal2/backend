@@ -1,0 +1,17 @@
+{
+  "type": "session.started",
+  "v": 1,
+  "seq": 9,
+  "ts": 1765950040210,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "sessionId": "S-20261217-0007",
+    "counterId": "CC-003",
+    "skill": {
+      "skillId": "welfare-center",
+      "name": "주민센터 복지 상담",
+      "version": "1.0.0"
+    },
+    "startedAt": 1765950040200
+  }
+}

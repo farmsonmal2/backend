@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/audio.start.schema.json",
+  "title": "audio.start",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "audio.start"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "clientUttId": {
+          "type": "string"
+        },
+        "sampleRate": {
+          "const": 16000
+        },
+        "format": {
+          "const": "pcm_s16le"
+        }
+      },
+      "required": [
+        "clientUttId",
+        "sampleRate",
+        "format"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,30 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/pong.schema.json",
+  "title": "pong",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "pong"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "serverTs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "serverTs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false
+}

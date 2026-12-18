@@ -1,0 +1,14 @@
+{
+  "type": "recog.partial",
+  "v": 1,
+  "seq": 44,
+  "ts": 1765950059400,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-003",
+    "glosses": [
+      "장애인연금",
+      "신청"
+    ]
+  }
+}

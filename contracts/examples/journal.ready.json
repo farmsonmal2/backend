@@ -1,0 +1,11 @@
+{
+  "type": "journal.ready",
+  "v": 1,
+  "seq": 232,
+  "ts": 1765950628000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "journalId": "J-0007",
+    "sessionId": "S-20261217-0007"
+  }
+}

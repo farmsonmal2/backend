@@ -1,0 +1,27 @@
+{
+  "type": "caption.show",
+  "v": 1,
+  "seq": 52,
+  "ts": 1765950066100,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-003",
+    "turnId": "T-0007-003",
+    "direction": "deaf_to_officer",
+    "glosses": [
+      "장애인연금",
+      "신청",
+      "오다"
+    ],
+    "status": "delivered",
+    "text": "장애인연금을 신청하려고 왔어요.",
+    "speak": true,
+    "confirmId": "CF-0007-001",
+    "confirmed": [
+      {
+        "gloss": "장애인연금",
+        "highRiskType": "benefit"
+      }
+    ]
+  }
+}

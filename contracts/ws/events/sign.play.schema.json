@@ -1,0 +1,60 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/sign.play.schema.json",
+  "title": "sign.play",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "sign.play"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "playId": {
+          "$ref": "../common.schema.json#/$defs/PlayId"
+        },
+        "utteranceId": {
+          "$ref": "../common.schema.json#/$defs/UtteranceId"
+        },
+        "turnId": {
+          "$ref": "../common.schema.json#/$defs/TurnId"
+        },
+        "text": {
+          "type": "string"
+        },
+        "easyText": {
+          "type": "string"
+        },
+        "clips": {
+          "type": "array",
+          "items": {
+            "$ref": "../common.schema.json#/$defs/Clip"
+          }
+        },
+        "totalMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "playId",
+        "utteranceId",
+        "turnId",
+        "text",
+        "easyText",
+        "clips",
+        "totalMs"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

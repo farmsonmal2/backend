@@ -1,0 +1,94 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/confirm.status.schema.json",
+  "title": "confirm.status",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "confirm.status"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "confirmId": {
+          "$ref": "../common.schema.json#/$defs/ConfirmId"
+        },
+        "captionId": {
+          "$ref": "../common.schema.json#/$defs/CaptionId"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "waiting",
+            "closed"
+          ]
+        },
+        "itemCount": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "remainingMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "outcome": {
+          "$ref": "../common.schema.json#/$defs/ConfirmOutcome"
+        }
+      },
+      "required": [
+        "confirmId",
+        "captionId",
+        "state",
+        "itemCount"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "waiting"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "remainingMs"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "state": {
+                "const": "closed"
+              }
+            },
+            "required": [
+              "state"
+            ]
+          },
+          "then": {
+            "type": "object",
+            "required": [
+              "outcome"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

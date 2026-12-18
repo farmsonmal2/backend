@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/retry.request.schema.json",
+  "title": "retry.request",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "retry.request"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "captionId": {
+          "$ref": "../common.schema.json#/$defs/CaptionId"
+        },
+        "reason": {
+          "$ref": "../common.schema.json#/$defs/RetryReason"
+        },
+        "message": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "captionId",
+        "reason",
+        "message"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

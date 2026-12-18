@@ -1,0 +1,12 @@
+{
+  "type": "client.ack",
+  "v": 1,
+  "seq": 1210,
+  "ts": 1765950060400,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "refType": "caption.show",
+    "refSeq": 52,
+    "shownAt": 1765950060390
+  }
+}

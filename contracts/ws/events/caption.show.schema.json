@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/caption.show.schema.json",
+  "title": "caption.show",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "caption.show"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "captionId": {
+          "$ref": "../common.schema.json#/$defs/CaptionId"
+        },
+        "turnId": {
+          "$ref": "../common.schema.json#/$defs/TurnId"
+        },
+        "direction": {
+          "const": "deaf_to_officer"
+        },
+        "status": {
+          "$ref": "../common.schema.json#/$defs/CaptionStatus"
+        },
+        "text": {
+          "type": "string"
+        },
+        "glosses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "speak": {
+          "type": "boolean"
+        },
+        "confirmId": {
+          "$ref": "../common.schema.json#/$defs/ConfirmId"
+        },
+        "confirmed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "gloss": {
+                "type": "string"
+              },
+              "highRiskType": {
+                "$ref": "../common.schema.json#/$defs/HighRiskType"
+              }
+            },
+            "required": [
+              "gloss",
+              "highRiskType"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "captionId",
+        "turnId",
+        "direction",
+        "status",
+        "glosses",
+        "speak"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "delivered",
+              "fallback"
+            ]
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "required": [
+          "text"
+        ]
+      }
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

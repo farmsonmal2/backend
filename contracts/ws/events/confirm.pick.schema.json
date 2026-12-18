@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/confirm.pick.schema.json",
+  "title": "confirm.pick",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "confirm.pick"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "confirmId": {
+          "$ref": "../common.schema.json#/$defs/ConfirmId"
+        },
+        "picks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "itemId": {
+                "type": "string"
+              },
+              "candId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "itemId",
+              "candId"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "noneMatched": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "confirmId",
+        "picks",
+        "noneMatched"
+      ],
+      "additionalProperties": false,
+      "if": {
+        "properties": {
+          "noneMatched": {
+            "const": true
+          }
+        },
+        "required": [
+          "noneMatched"
+        ]
+      },
+      "then": {
+        "type": "object",
+        "properties": {
+          "picks": {
+            "type": "array",
+            "maxItems": 0
+          }
+        }
+      }
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

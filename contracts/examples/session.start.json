@@ -1,0 +1,9 @@
+{
+  "type": "session.start",
+  "v": 1,
+  "seq": 3,
+  "ts": 1765950040000,
+  "payload": {
+    "deviceType": "monitor_web"
+  }
+}

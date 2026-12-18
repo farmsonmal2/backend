@@ -1,0 +1,17 @@
+{
+  "type": "confirm.pick",
+  "v": 1,
+  "seq": 18,
+  "ts": 1765950066000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "confirmId": "CF-0007-001",
+    "picks": [
+      {
+        "itemId": "w0",
+        "candId": "c1"
+      }
+    ],
+    "noneMatched": false
+  }
+}

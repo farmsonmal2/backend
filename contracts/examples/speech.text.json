@@ -1,0 +1,13 @@
+{
+  "type": "speech.text",
+  "v": 1,
+  "seq": 80,
+  "ts": 1765950105100,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "clientUttId": "u-7f3a9c",
+    "utteranceId": "U-0007-005",
+    "turnId": "T-0007-005",
+    "text": "신분증과 통장 사본을 가지고 오셨나요?"
+  }
+}

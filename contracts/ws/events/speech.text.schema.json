@@ -1,0 +1,44 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/speech.text.schema.json",
+  "title": "speech.text",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "speech.text"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "clientUttId": {
+          "type": "string"
+        },
+        "utteranceId": {
+          "$ref": "../common.schema.json#/$defs/UtteranceId"
+        },
+        "turnId": {
+          "$ref": "../common.schema.json#/$defs/TurnId"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "clientUttId",
+        "utteranceId",
+        "turnId",
+        "text"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

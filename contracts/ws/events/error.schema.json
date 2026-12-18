@@ -1,0 +1,20 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/error.schema.json",
+  "title": "error",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "error"
+    },
+    "payload": {
+      "$ref": "../common.schema.json#/$defs/ErrorBody"
+    }
+  },
+  "unevaluatedProperties": false
+}

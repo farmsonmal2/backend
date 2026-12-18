@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/session.ended.schema.json",
+  "title": "session.ended",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "session.ended"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "sessionId": {
+          "$ref": "../common.schema.json#/$defs/SessionId"
+        },
+        "reason": {
+          "$ref": "../common.schema.json#/$defs/SessionEndReason"
+        },
+        "endedAt": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "turns": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "sessionId",
+        "reason",
+        "endedAt",
+        "turns"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

@@ -1,0 +1,85 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/kp.frame.schema.json",
+  "title": "kp.frame",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "kp.frame"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "frameId": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "captureTs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "frameW": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "frameH": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "handsVisible": {
+          "type": "boolean"
+        },
+        "lh": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 63,
+          "maxItems": 63
+        },
+        "rh": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 63,
+          "maxItems": 63
+        },
+        "pose": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 75,
+          "maxItems": 75
+        },
+        "face": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "minItems": 120,
+          "maxItems": 120
+        }
+      },
+      "required": [
+        "frameId",
+        "captureTs",
+        "frameW",
+        "frameH",
+        "handsVisible",
+        "pose"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

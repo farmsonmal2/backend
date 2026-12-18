@@ -1,0 +1,20 @@
+{
+  "type": "caption.show",
+  "v": 1,
+  "seq": 47,
+  "ts": 1765950060800,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-003",
+    "turnId": "T-0007-003",
+    "direction": "deaf_to_officer",
+    "glosses": [
+      "장애인연금",
+      "신청",
+      "오다"
+    ],
+    "status": "verifying",
+    "speak": false,
+    "confirmId": "CF-0007-001"
+  }
+}

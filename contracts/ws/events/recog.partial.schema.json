@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/recog.partial.schema.json",
+  "title": "recog.partial",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "recog.partial"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "captionId": {
+          "$ref": "../common.schema.json#/$defs/CaptionId"
+        },
+        "glosses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "captionId",
+        "glosses"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

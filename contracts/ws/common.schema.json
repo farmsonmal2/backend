@@ -1,0 +1,436 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/common.schema.json",
+  "$defs": {
+    "SessionId": {
+      "type": "string",
+      "pattern": "^S-\\d{8}-\\d+$"
+    },
+    "CounterId": {
+      "type": "string",
+      "pattern": "^[A-Z]+-\\d+$"
+    },
+    "CaptionId": {
+      "type": "string",
+      "pattern": "^C-\\d+-\\d+$"
+    },
+    "UtteranceId": {
+      "type": "string",
+      "pattern": "^U-\\d+-\\d+$"
+    },
+    "ConfirmId": {
+      "type": "string",
+      "pattern": "^CF-(\\d+-\\d+|LOCAL-\\d+)$"
+    },
+    "PlayId": {
+      "type": "string",
+      "pattern": "^P-\\d+-\\d+$"
+    },
+    "TurnId": {
+      "type": "string",
+      "pattern": "^T-\\d+-\\d+$"
+    },
+    "JournalId": {
+      "type": "string",
+      "pattern": "^J-\\d+$"
+    },
+    "Role": {
+      "type": "string",
+      "enum": [
+        "officer",
+        "tablet",
+        "admin"
+      ]
+    },
+    "DeviceType": {
+      "type": "string",
+      "enum": [
+        "monitor_web",
+        "glass"
+      ]
+    },
+    "Direction": {
+      "type": "string",
+      "enum": [
+        "deaf_to_officer",
+        "officer_to_deaf"
+      ]
+    },
+    "CaptionStatus": {
+      "type": "string",
+      "enum": [
+        "verifying",
+        "delivered",
+        "withheld",
+        "fallback"
+      ]
+    },
+    "HighRiskType": {
+      "type": "string",
+      "enum": [
+        "benefit",
+        "amount",
+        "date",
+        "account"
+      ]
+    },
+    "VerifyDecision": {
+      "type": "string",
+      "enum": [
+        "pass",
+        "confirm",
+        "retry"
+      ]
+    },
+    "ConfirmReason": {
+      "type": "string",
+      "enum": [
+        "high_risk",
+        "low_confidence"
+      ]
+    },
+    "ConfirmOutcome": {
+      "type": "string",
+      "enum": [
+        "confirmed",
+        "none_matched",
+        "timeout"
+      ]
+    },
+    "RetryReason": {
+      "type": "string",
+      "enum": [
+        "RECOGNITION_LOW",
+        "NONE_MATCHED"
+      ]
+    },
+    "RecogState": {
+      "type": "string",
+      "enum": [
+        "idle",
+        "signing",
+        "processing"
+      ]
+    },
+    "ClipKind": {
+      "type": "string",
+      "enum": [
+        "word",
+        "fingerspell",
+        "number"
+      ]
+    },
+    "DocSource": {
+      "type": "string",
+      "enum": [
+        "welfare_api",
+        "skill_doc"
+      ]
+    },
+    "SessionEndReason": {
+      "type": "string",
+      "enum": [
+        "done",
+        "handoff",
+        "abort"
+      ]
+    },
+    "Speaker": {
+      "type": "string",
+      "enum": [
+        "deaf",
+        "officer"
+      ]
+    },
+    "PushTarget": {
+      "type": "string",
+      "enum": [
+        "officer",
+        "tablet",
+        "both"
+      ]
+    },
+    "DeployState": {
+      "type": "string",
+      "enum": [
+        "deployed",
+        "blocked",
+        "draft"
+      ]
+    },
+    "EvalStatus": {
+      "type": "string",
+      "enum": [
+        "running",
+        "passed",
+        "failed"
+      ]
+    },
+    "RecordingKind": {
+      "type": "string",
+      "enum": [
+        "word",
+        "sentence"
+      ]
+    },
+    "PatchStatus": {
+      "type": "string",
+      "enum": [
+        "analyzing",
+        "eval_running",
+        "ready",
+        "eval_failed",
+        "needs_input",
+        "applied",
+        "rejected"
+      ]
+    },
+    "ErrorCode": {
+      "type": "string",
+      "enum": [
+        "UNAUTHORIZED",
+        "FORBIDDEN",
+        "COUNTER_NOT_FOUND",
+        "REPLACED",
+        "IDLE_TIMEOUT",
+        "BAD_MESSAGE",
+        "BAD_REQUEST",
+        "BAD_EVENT_TYPE",
+        "PEER_OFFLINE",
+        "SESSION_NOT_ACTIVE",
+        "SESSION_NOT_FOUND",
+        "AUDIO_ALREADY_OPEN",
+        "STT_EMPTY",
+        "BAD_PICK",
+        "CONFIRM_EXPIRED",
+        "AGENT_UNAVAILABLE",
+        "JOURNAL_NOT_READY",
+        "EVAL_RUNNING",
+        "EVAL_GATE_FAILED",
+        "PATCH_NOT_READY",
+        "PATCH_CONFLICT",
+        "PATCH_SCOPE_DENIED",
+        "MODEL_VOCAB_MISMATCH",
+        "TOOL_NOT_ALLOWED",
+        "UPSTREAM_TIMEOUT",
+        "RATE_LIMITED",
+        "INTERNAL"
+      ]
+    },
+    "Skill": {
+      "type": "object",
+      "properties": {
+        "skillId": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        },
+        "features": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "skillId",
+        "name",
+        "version"
+      ],
+      "additionalProperties": false
+    },
+    "WordGuess": {
+      "type": "object",
+      "properties": {
+        "i": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "top3": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "gloss": {
+                "type": "string"
+              },
+              "score": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              }
+            },
+            "required": [
+              "gloss",
+              "score"
+            ],
+            "additionalProperties": false
+          },
+          "minItems": 3,
+          "maxItems": 3
+        },
+        "startMs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "endMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "i",
+        "top3",
+        "startMs",
+        "endMs"
+      ],
+      "additionalProperties": false
+    },
+    "Candidate": {
+      "type": "object",
+      "properties": {
+        "candId": {
+          "type": "string"
+        },
+        "gloss": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string"
+        },
+        "clipUrl": {
+          "type": "string"
+        },
+        "thumbUrl": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "required": [
+        "candId",
+        "gloss",
+        "label",
+        "clipUrl",
+        "thumbUrl",
+        "score"
+      ],
+      "additionalProperties": false
+    },
+    "Clip": {
+      "type": "object",
+      "properties": {
+        "gloss": {
+          "type": "string"
+        },
+        "kind": {
+          "$ref": "#/$defs/ClipKind"
+        },
+        "label": {
+          "type": "string"
+        },
+        "clipUrl": {
+          "type": "string"
+        },
+        "durationMs": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "gloss",
+        "kind",
+        "label",
+        "clipUrl",
+        "durationMs"
+      ],
+      "additionalProperties": false
+    },
+    "DocCard": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "note": {
+          "type": "string"
+        },
+        "source": {
+          "$ref": "#/$defs/DocSource"
+        },
+        "sourceRef": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "source",
+        "sourceRef"
+      ],
+      "additionalProperties": false
+    },
+    "ErrorBody": {
+      "type": "object",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/ErrorCode"
+        },
+        "message": {
+          "type": "string"
+        },
+        "retryable": {
+          "type": "boolean"
+        },
+        "refSeq": {
+          "type": "integer"
+        }
+      },
+      "required": [
+        "code",
+        "message",
+        "retryable"
+      ],
+      "additionalProperties": false
+    },
+    "ConfirmItem": {
+      "type": "object",
+      "properties": {
+        "itemId": {
+          "type": "string"
+        },
+        "i": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "reason": {
+          "$ref": "#/$defs/ConfirmReason"
+        },
+        "highRiskType": {
+          "$ref": "#/$defs/HighRiskType"
+        },
+        "candidates": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/Candidate"
+          },
+          "minItems": 2,
+          "maxItems": 3
+        }
+      },
+      "required": [
+        "itemId",
+        "i",
+        "reason",
+        "candidates"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

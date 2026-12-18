@@ -1,0 +1,32 @@
+{
+  "type": "doc.cards",
+  "v": 1,
+  "seq": 55,
+  "ts": 1765950067900,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "turnId": "T-0007-003",
+    "intent": {
+      "code": "apply_disability_pension",
+      "label": "장애인연금 신청"
+    },
+    "service": {
+      "serviceId": "WLF00000033",
+      "name": "장애인연금"
+    },
+    "cards": [
+      {
+        "name": "신분증",
+        "source": "skill_doc",
+        "sourceRef": "docs/disability-pension.md#구비서류"
+      },
+      {
+        "name": "통장 사본",
+        "note": "본인 명의",
+        "source": "skill_doc",
+        "sourceRef": "docs/disability-pension.md#구비서류"
+      }
+    ],
+    "cached": false
+  }
+}

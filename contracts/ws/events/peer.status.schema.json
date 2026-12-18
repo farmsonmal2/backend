@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/peer.status.schema.json",
+  "title": "peer.status",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "peer.status"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "officer": {
+          "type": "boolean"
+        },
+        "tablet": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "officer",
+        "tablet"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "unevaluatedProperties": false
+}

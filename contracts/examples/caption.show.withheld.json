@@ -1,0 +1,18 @@
+{
+  "type": "caption.show",
+  "v": 1,
+  "seq": 63,
+  "ts": 1765950100000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "captionId": "C-0007-005",
+    "turnId": "T-0007-006",
+    "direction": "deaf_to_officer",
+    "status": "withheld",
+    "glosses": [
+      "장애수당"
+    ],
+    "speak": false,
+    "confirmId": "CF-0007-002"
+  }
+}

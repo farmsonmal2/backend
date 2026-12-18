@@ -1,0 +1,10 @@
+{
+  "type": "peer.status",
+  "v": 1,
+  "seq": 7,
+  "ts": 1765950031000,
+  "payload": {
+    "officer": true,
+    "tablet": false
+  }
+}

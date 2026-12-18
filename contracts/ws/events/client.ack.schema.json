@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://sonmal.local/contracts/ws/events/client.ack.schema.json",
+  "title": "client.ack",
+  "type": "object",
+  "allOf": [
+    {
+      "$ref": "../envelope.schema.json"
+    }
+  ],
+  "properties": {
+    "type": {
+      "const": "client.ack"
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "refType": {
+          "type": "string",
+          "enum": [
+            "caption.show",
+            "confirm.request",
+            "sign.play"
+          ]
+        },
+        "refSeq": {
+          "type": "integer"
+        },
+        "shownAt": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": [
+        "refType",
+        "refSeq",
+        "shownAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "sessionId"
+  ],
+  "unevaluatedProperties": false
+}

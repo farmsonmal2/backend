@@ -1,0 +1,10 @@
+{
+  "type": "session.end",
+  "v": 1,
+  "seq": 210,
+  "ts": 1765950620000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "reason": "done"
+  }
+}

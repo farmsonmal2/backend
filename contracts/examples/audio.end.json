@@ -1,0 +1,11 @@
+{
+  "type": "audio.end",
+  "v": 1,
+  "seq": 1531,
+  "ts": 1765950104200,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "clientUttId": "u-7f3a9c",
+    "durationMs": 4200
+  }
+}

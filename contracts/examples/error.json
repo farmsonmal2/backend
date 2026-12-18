@@ -1,0 +1,12 @@
+{
+  "type": "error",
+  "v": 1,
+  "seq": 12,
+  "ts": 1765950041000,
+  "payload": {
+    "code": "PEER_OFFLINE",
+    "message": "태블릿이 연결되지 않았어요.",
+    "retryable": true,
+    "refSeq": 3
+  }
+}

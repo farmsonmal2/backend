@@ -1,0 +1,554 @@
+openapi: 3.1.0
+info:
+  title: 손말 내부 REST (명세서 v1.1 4장)
+  version: 1.1.0
+  description: |
+    서버 간 호출 전용. 모든 요청에 `X-Internal-Key` 필요, 없으면 401 UNAUTHORIZED.
+    오류 본문은 ErrorBody. 공통 타입은 contracts/ws/common.schema.json 을 그대로 참조한다.
+    verify 는 150ms 안에 답이 없으면 실시간 서버가 로컬 규칙(CF-LOCAL-n)으로 대체한다.
+servers:
+  - url: http://agent:8081
+    description: 에이전트 서버 (4.2~4.8)
+  - url: http://realtime:8080
+    description: 실시간 서버 (4.9~4.12)
+security:
+  - internalKey: []
+
+paths:
+  /internal/counters/{counterId}:
+    get:
+      summary: 4.2 창구 → Skill 조회 (WS 연결 시 1회)
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      parameters: [{ $ref: '#/components/parameters/counterId' }]
+      responses:
+        '200':
+          description: 창구 정보
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Counter' }
+              example: { counterId: CC-003, name: ○○동 주민센터 3번 창구, skillId: welfare-center, active: true }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }  # COUNTER_NOT_FOUND
+
+  /internal/skills/{skillId}/vocab:
+    get:
+      summary: 4.3 Skill 어휘·임계값 (WS 서버 시작 시, reload 시)
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      parameters: [{ $ref: '#/components/parameters/skillId' }]
+      responses:
+        '200':
+          description: vocab.csv 를 JSON 으로 변환한 것
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VocabResponse' }
+              example:
+                skillId: welfare-center
+                version: 1.0.0
+                thresholds: { tauMin: 0.35, tauLow: 0.70 }
+                vocab:
+                  - { gloss: 장애인연금, label: 장애인연금, highRiskType: benefit, modelIndex: 0, clipUrl: /media/clips/welfare-center/disability-pension.mp4, thumbUrl: /media/thumbs/welfare-center/disability-pension.jpg, durationMs: 1500, confusable: [장애수당] }
+                  - { gloss: 신청, label: 신청, modelIndex: 2, clipUrl: /media/clips/welfare-center/apply.mp4, thumbUrl: /media/thumbs/welfare-center/apply.jpg, durationMs: 1100, confusable: [] }
+                fingerspell:
+                  ㄱ: { gloss: ㄱ, kind: fingerspell, label: ㄱ, clipUrl: /media/clips/_fingerspell/g.mp4, durationMs: 600 }
+        '401': { $ref: '#/components/responses/Error' }
+        '404': { $ref: '#/components/responses/Error' }
+
+  /internal/sessions:
+    post:
+      summary: 4.4 세션 시작 (sessionId 는 에이전트가 발급)
+      description: 5xx·타임아웃이면 실시간 서버가 session.started 를 보내지 않고 error(AGENT_UNAVAILABLE, retryable) 를 보낸다.
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SessionCreate' }
+            example: { sessionId: S-20261217-0007, counterId: CC-003, skillId: welfare-center, deviceType: monitor_web, startedAt: '2026-12-17T14:00:40+09:00' }
+      responses:
+        '201':
+          description: 생성됨
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/SessionCreated' }
+              example: { sessionId: S-20261217-0007, skill: { skillId: welfare-center, name: 주민센터 복지 상담, version: 1.0.0 } }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/verify:
+    post:
+      summary: 4.5 되묻기 판정 (150ms 제한)
+      description: |
+        규칙은 위에서부터 처음 맞는 것 하나만 적용한다.
+        1) 1순위 점수가 모두 tauMin 미만 → retry
+        2) top3 에 고위험 단어, 아직 확인 안 됨 → confirm (reason high_risk)
+        3) 일반 단어 1순위 < tauLow 이고 2순위 ≥ 0.10 → confirm (reason low_confidence)
+        4) 그 외 → pass
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VerifyRequest' }
+            example:
+              sessionId: S-20261217-0007
+              captionId: C-0007-003
+              draftText: 장애인연금을 신청하려고 왔어요.
+              words:
+                - { i: 0, top3: [{ gloss: 장애인연금, score: 0.612 }, { gloss: 장애수당, score: 0.301 }, { gloss: 연금, score: 0.044 }], startMs: 18200, endMs: 19350 }
+                - { i: 1, top3: [{ gloss: 신청, score: 0.931 }, { gloss: 서류, score: 0.040 }, { gloss: 받다, score: 0.011 }], startMs: 19350, endMs: 20150 }
+                - { i: 2, top3: [{ gloss: 오다, score: 0.887 }, { gloss: 가다, score: 0.070 }, { gloss: 있다, score: 0.021 }], startMs: 20150, endMs: 20850 }
+      responses:
+        '200':
+          description: 판정
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VerifyResponse' }
+              examples:
+                confirm:
+                  value:
+                    decision: confirm
+                    rule: 2
+                    confirmId: CF-0007-001
+                    timeoutMs: 15000
+                    items:
+                      - itemId: w0
+                        i: 0
+                        reason: high_risk
+                        highRiskType: benefit
+                        candidates:
+                          - { candId: c1, gloss: 장애인연금, label: 장애인연금, clipUrl: /media/clips/welfare-center/disability-pension.mp4, thumbUrl: /media/thumbs/welfare-center/disability-pension.jpg, score: 0.612 }
+                          - { candId: c2, gloss: 장애수당, label: 장애수당, clipUrl: /media/clips/welfare-center/disability-allowance.mp4, thumbUrl: /media/thumbs/welfare-center/disability-allowance.jpg, score: 0.301 }
+                pass: { value: { decision: pass, rule: 4 } }
+                retry: { value: { decision: retry, rule: 1, retryMessage: 수어를 알아보지 못했어요. 다시 한 번 해 주세요. } }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/confirmations/{confirmId}/result:
+    post:
+      summary: 4.6 되묻기 결과 기록
+      description: timeout·none_matched 는 needsReview 로 표시한다. CF-LOCAL-n 은 이 API 로 보내지 않는다(실시간 로그에만).
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      parameters:
+        - name: confirmId
+          in: path
+          required: true
+          schema: { type: string, pattern: '^CF-\d+-\d+$' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfirmResult' }
+            example:
+              sessionId: S-20261217-0007
+              captionId: C-0007-003
+              outcome: confirmed
+              picks: [{ itemId: w0, candId: c1, gloss: 장애인연금 }]
+              respondedMs: 5190
+              finalText: 장애인연금을 신청하려고 왔어요.
+      responses:
+        '200':
+          description: 기록됨
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [confirmId, needsReview]
+                properties:
+                  confirmId: { type: string }
+                  needsReview: { type: boolean }
+              example: { confirmId: CF-0007-001, needsReview: false }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/turns:
+    post:
+      summary: 4.7 확정된 발화 1건 전달
+      description: 응답은 즉시 202. 문서 카드 등 후속 결과는 에이전트가 /internal/push 로 돌려준다.
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Turn' }
+            example: { sessionId: S-20261217-0007, turnId: T-0007-003, speaker: deaf, text: 장애인연금을 신청하려고 왔어요., glosses: [장애인연금, 신청, 오다], status: delivered }
+      responses:
+        '202':
+          description: 접수됨
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [turnId, accepted]
+                properties:
+                  turnId: { $ref: '../contracts/ws/common.schema.json#/$defs/TurnId' }
+                  accepted: { type: boolean }
+              example: { turnId: T-0007-003, accepted: true }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/sessions/{sessionId}/end:
+    post:
+      summary: 4.8 세션 종료 (상담일지는 비동기, 끝나면 journal.ready push)
+      tags: [agent]
+      servers: [{ url: 'http://agent:8081' }]
+      parameters:
+        - name: sessionId
+          in: path
+          required: true
+          schema: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [reason, endedAt]
+              properties:
+                reason: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionEndReason' }
+                endedAt: { type: string, format: date-time }
+            example: { reason: done, endedAt: '2026-12-17T14:10:20+09:00' }
+      responses:
+        '202':
+          description: 접수됨
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [sessionId, journal]
+                properties:
+                  sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+                  journal: { const: pending }
+              example: { sessionId: S-20261217-0007, journal: pending }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/push:
+    post:
+      summary: 4.9 에이전트 → 단말 이벤트 중계
+      description: |
+        봉투(seq, ts, sessionId)는 실시간 서버가 붙인다. 허용 type 은 doc.cards, journal.ready, module.{id}.{이벤트}(12.4).
+        그 외는 400 BAD_EVENT_TYPE. 대상 단말이 없으면 202 이지만 delivered:false.
+        journal.ready 는 단말이 끊겨 있으면 30초간 보관 후 재시도.
+      tags: [realtime]
+      servers: [{ url: 'http://realtime:8080' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Push' }
+            example:
+              sessionId: S-20261217-0007
+              target: officer
+              type: doc.cards
+              payload:
+                turnId: T-0007-003
+                intent: { code: apply_disability_pension, label: 장애인연금 신청 }
+                cards: [{ name: 신분증, source: skill_doc, sourceRef: 'docs/disability-pension.md#구비서류' }]
+                cached: false
+      responses:
+        '202':
+          description: 접수됨
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [delivered]
+                properties: { delivered: { type: boolean } }
+              example: { delivered: true }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/skills/{skillId}/reload:
+    post:
+      summary: 4.12 Skill 재적재 (패치 적용 후, v1.1)
+      description: 202 후 4.3 vocab 을 다시 받아 적용한다. 실패하면 이전 버전을 유지하고 /health 에 reload_failed.
+      tags: [realtime]
+      servers: [{ url: 'http://realtime:8080' }]
+      parameters: [{ $ref: '#/components/parameters/skillId' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [skillId, version]
+              properties:
+                skillId: { type: string }
+                version: { type: string }
+                fromPatch: { type: string }
+            example: { skillId: welfare-center, version: 1.0.1, fromPatch: PT-0031 }
+      responses:
+        '202':
+          description: 접수됨
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [accepted]
+                properties: { accepted: { type: boolean } }
+              example: { accepted: true }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/test/translate:
+    post:
+      summary: 4.10 글로스 → 문장 변환만 실행 (Eval 용)
+      tags: [realtime]
+      servers: [{ url: 'http://realtime:8080' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [skillId, glosses]
+              properties:
+                skillId: { type: string }
+                glosses: { type: array, items: { type: string }, minItems: 1 }
+            example: { skillId: welfare-center, glosses: [장애인연금, 신청, 오다] }
+      responses:
+        '200':
+          description: 변환 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [text, llmMs, fallback]
+                properties:
+                  text: { type: string }
+                  llmMs: { type: integer, minimum: 0 }
+                  fallback: { type: boolean }
+              example: { text: 장애인연금을 신청하려고 왔어요., llmMs: 612, fallback: false }
+        '401': { $ref: '#/components/responses/Error' }
+
+  /internal/test/recognize:
+    post:
+      summary: 4.10 녹화(.kp.json) → 단어 인식만 실행 (Eval 용)
+      tags: [realtime]
+      servers: [{ url: 'http://realtime:8080' }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [skillId, recordingPath]
+              properties:
+                skillId: { type: string }
+                recordingPath: { type: string }
+            example: { skillId: welfare-center, recordingPath: eval/recordings/장애인연금신청__P04__01.kp.json }
+      responses:
+        '200':
+          description: 인식 결과
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [words, recognizeMs]
+                properties:
+                  words: { type: array, items: { $ref: '../contracts/ws/common.schema.json#/$defs/WordGuess' } }
+                  recognizeMs: { type: integer, minimum: 0 }
+              example:
+                words: [{ i: 0, top3: [{ gloss: 장애인연금, score: 0.71 }, { gloss: 장애수당, score: 0.20 }, { gloss: 연금, score: 0.05 }], startMs: 300, endMs: 1450 }]
+                recognizeMs: 96
+        '401': { $ref: '#/components/responses/Error' }
+
+  /health:
+    get:
+      summary: 4.11 상태 확인 (인증 불필요)
+      description: 구성요소가 하나라도 down 이면 status 는 degraded.
+      tags: [realtime]
+      servers: [{ url: 'http://realtime:8080' }]
+      security: []
+      responses:
+        '200':
+          description: 상태
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [status, components, version]
+                properties:
+                  status: { enum: [up, degraded] }
+                  components:
+                    type: object
+                    additionalProperties: { enum: [up, down] }
+                  version: { type: string }
+                  skills:
+                    type: object
+                    additionalProperties: { const: reload_failed }
+              example: { status: up, components: { db: up, llm: up, stt: up, recognizer: up }, version: 1.0.0 }
+
+components:
+  securitySchemes:
+    internalKey: { type: apiKey, in: header, name: X-Internal-Key }
+
+  parameters:
+    counterId:
+      name: counterId
+      in: path
+      required: true
+      schema: { $ref: '../contracts/ws/common.schema.json#/$defs/CounterId' }
+    skillId:
+      name: skillId
+      in: path
+      required: true
+      schema: { type: string }
+
+  responses:
+    Error:
+      description: ErrorBody (UNAUTHORIZED, COUNTER_NOT_FOUND, BAD_EVENT_TYPE 등)
+      content:
+        application/json:
+          schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' }
+
+  schemas:
+    Counter:
+      type: object
+      additionalProperties: false
+      required: [counterId, name, skillId, active]
+      properties:
+        counterId: { $ref: '../contracts/ws/common.schema.json#/$defs/CounterId' }
+        name: { type: string }
+        skillId: { type: string }
+        active: { type: boolean }
+
+    VocabResponse:
+      type: object
+      additionalProperties: false
+      required: [skillId, version, thresholds, vocab, fingerspell]
+      properties:
+        skillId: { type: string }
+        version: { type: string }
+        thresholds:
+          type: object
+          additionalProperties: false
+          required: [tauMin, tauLow]
+          properties:
+            tauMin: { type: number, minimum: 0, maximum: 1 }
+            tauLow: { type: number, minimum: 0, maximum: 1 }
+        vocab:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [gloss, label, modelIndex, clipUrl, thumbUrl, durationMs, confusable]
+            properties:
+              gloss: { type: string }
+              label: { type: string }
+              highRiskType: { $ref: '../contracts/ws/common.schema.json#/$defs/HighRiskType' }
+              modelIndex: { type: integer, minimum: 0 }
+              clipUrl: { type: string }
+              thumbUrl: { type: string }
+              durationMs: { type: integer, minimum: 0 }
+              confusable: { type: array, items: { type: string } }
+        fingerspell:
+          type: object
+          additionalProperties: { $ref: '../contracts/ws/common.schema.json#/$defs/Clip' }
+
+    SessionCreate:
+      type: object
+      additionalProperties: false
+      required: [sessionId, counterId, skillId, deviceType, startedAt]
+      properties:
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        counterId: { $ref: '../contracts/ws/common.schema.json#/$defs/CounterId' }
+        skillId: { type: string }
+        deviceType: { $ref: '../contracts/ws/common.schema.json#/$defs/DeviceType' }
+        startedAt: { type: string, format: date-time }
+
+    SessionCreated:
+      type: object
+      additionalProperties: false
+      required: [sessionId, skill]
+      properties:
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        skill: { $ref: '../contracts/ws/common.schema.json#/$defs/Skill' }
+
+    VerifyRequest:
+      type: object
+      additionalProperties: false
+      required: [sessionId, captionId, draftText, words]
+      properties:
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        captionId: { $ref: '../contracts/ws/common.schema.json#/$defs/CaptionId' }
+        draftText: { type: string }
+        words:
+          type: array
+          minItems: 1
+          items: { $ref: '../contracts/ws/common.schema.json#/$defs/WordGuess' }
+
+    VerifyResponse:
+      type: object
+      additionalProperties: false
+      required: [decision, rule]
+      properties:
+        decision: { $ref: '../contracts/ws/common.schema.json#/$defs/VerifyDecision' }
+        rule: { type: integer, minimum: 1, maximum: 4 }
+        confirmId: { type: string, pattern: '^CF-\d+-\d+$' }
+        items:
+          type: array
+          minItems: 1
+          items: { $ref: '../contracts/ws/common.schema.json#/$defs/ConfirmItem' }
+        timeoutMs: { type: integer, minimum: 0 }
+        retryMessage: { type: string }
+      allOf:
+        - if: { properties: { decision: { const: confirm } }, required: [decision] }
+          then: { required: [confirmId, items, timeoutMs] }
+        - if: { properties: { decision: { const: retry } }, required: [decision] }
+          then: { required: [retryMessage] }
+
+    ConfirmResult:
+      type: object
+      additionalProperties: false
+      required: [sessionId, captionId, outcome, picks, respondedMs]
+      properties:
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        captionId: { $ref: '../contracts/ws/common.schema.json#/$defs/CaptionId' }
+        outcome: { $ref: '../contracts/ws/common.schema.json#/$defs/ConfirmOutcome' }
+        picks:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [itemId, candId, gloss]
+            properties:
+              itemId: { type: string }
+              candId: { type: string }
+              gloss: { type: string }
+        respondedMs: { type: integer, minimum: 0 }
+        finalText: { type: string, description: confirmed 일 때만 }
+
+    Turn:
+      type: object
+      additionalProperties: false
+      required: [sessionId, turnId, speaker, text]
+      properties:
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        turnId: { $ref: '../contracts/ws/common.schema.json#/$defs/TurnId' }
+        speaker: { $ref: '../contracts/ws/common.schema.json#/$defs/Speaker' }
+        text: { type: string }
+        glosses: { type: array, items: { type: string }, description: speaker=deaf 일 때 }
+        status: { enum: [delivered, fallback], description: speaker=deaf 일 때 }
+
+    Push:
+      type: object
+      additionalProperties: false
+      required: [sessionId, target, type, payload]
+      properties:
+        sessionId: { $ref: '../contracts/ws/common.schema.json#/$defs/SessionId' }
+        target: { $ref: '../contracts/ws/common.schema.json#/$defs/PushTarget' }
+        type: { type: string, pattern: '^(doc\.cards|journal\.ready|module\.[A-Za-z0-9_-]+\.[A-Za-z0-9_.-]+)$' }
+        payload: { type: object, description: 'WS 이벤트 payload (contracts/ws/events/{type}.schema.json)' }

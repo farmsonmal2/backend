@@ -1,0 +1,12 @@
+{
+  "type": "audio.start",
+  "v": 1,
+  "seq": 1530,
+  "ts": 1765950100000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "clientUttId": "u-7f3a9c",
+    "sampleRate": 16000,
+    "format": "pcm_s16le"
+  }
+}
