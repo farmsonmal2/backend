@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -68,10 +69,14 @@ public class AgentService implements AgentPort {
         ObjectNode c = skills.deployed(skillId).orElseThrow(() -> new AgentException("BAD_REQUEST", "배포된 Skill 이 없어요: " + skillId, false));
         ObjectNode out = JSON.createObjectNode().put("skillId", skillId).put("version", c.get("version").asText());
         out.set("thresholds", c.get("thresholds"));
+        // 고위험 단어는 vocab.csv 와 risk.yaml(개선 제안의 risk.add 도 여기) 두 곳에 있다. 실시간은 이 응답만 보므로 합쳐서 준다
+        Map<String, String> risk = new HashMap<>();
+        c.at("/risk/types").fields().forEachRemaining(t -> t.getValue().path("glosses").forEach(g -> risk.put(g.asText(), t.getKey())));
         var vocab = out.putArray("vocab");
         for (JsonNode v : c.get("vocab")) {
             ObjectNode o = vocab.addObject().put("gloss", v.get("gloss").asText()).put("label", v.get("label").asText());
-            if (v.has("highRiskType")) o.put("highRiskType", v.get("highRiskType").asText());
+            String type = v.path("highRiskType").asText(risk.get(v.get("gloss").asText()));
+            if (type != null) o.put("highRiskType", type);
             if (v.has("modelIndex")) o.put("modelIndex", v.get("modelIndex").asInt());
             o.put("clipUrl", SkillStore.media("clips", c, v))
                     .put("thumbUrl", SkillStore.media("thumbs", c, v))

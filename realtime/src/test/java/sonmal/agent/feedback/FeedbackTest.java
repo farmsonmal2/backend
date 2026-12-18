@@ -44,6 +44,7 @@ class FeedbackTest {
     @Autowired MockMvc mvc;
     @Autowired JdbcClient db;
     @Autowired SkillStore skills;
+    @Autowired sonmal.agent.AgentService agent;
     @MockitoSpyBean Llm llm;
     @MockitoSpyBean RealtimePort realtime;
     String admin;
@@ -125,6 +126,7 @@ class FeedbackTest {
         assertEquals(v, skills.deployedVersion("welfare-center").orElseThrow());
         assertEquals(v, skills.deployed("welfare-center").orElseThrow().get("version").asText());
         assertEquals("상담", skills.deployed("welfare-center").orElseThrow().at("/risk/types/benefit/glosses/2").asText());
+        assertEquals("benefit", sonmal.agent.skill.SkillFolderTest.byGloss(agent.vocab("welfare-center"), "상담").path("highRiskType").asText(), "실시간이 받는 어휘에도 고위험으로 표시");
         assertEquals(1L, db.sql("SELECT count(*) FROM audit_log WHERE action = 'patch.approve' AND detail->>'version' = ? AND detail->>'feedback' LIKE '%주거급여%'").param(v).query(Long.class).single());
         assertEquals(0L, db.sql("SELECT count(*) FROM skill_version WHERE version LIKE '%+' || ?").param(p.get("patchId").asText()).query(Long.class).single());
         assertTrue(db.sql("SELECT count(*) FROM doc_chunk WHERE version = ?").param(v).query(Long.class).single() > 0, "문서 검색도 새 버전에서 된다");
