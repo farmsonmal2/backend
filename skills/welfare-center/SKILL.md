@@ -11,11 +11,13 @@ intents:
   - code: apply_disability_pension
     label: 장애인연금 신청
     triggerGlosses: [장애인연금]
+    askGlosses: [신청]
     welfareQuery: 장애인연금
     docsRef: docs/disability-pension.md
   - code: apply_disability_allowance
     label: 장애수당 신청
     triggerGlosses: [장애수당]
+    askGlosses: [신청]
     welfareQuery: 장애수당
     docsRef: docs/disability-allowance.md
 packs:

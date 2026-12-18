@@ -60,7 +60,7 @@ public class SkillFolderTest {
         assertTrue(all.contains("durationMs 가 숫자가 아니에요"), all);
         assertTrue(all.contains("clipSource"), all);
         assertTrue(all.contains("confusable '없는단어'"), all);
-        assertTrue(all.contains("triggerGloss '장애수당'"), all);
+        assertTrue(all.contains("triggerGlosses '장애수당'"), all);
     }
 
     public static JsonNode byGloss(JsonNode content, String gloss) {

@@ -11,6 +11,8 @@ intents:
   - code: register_visit
     label: 진료 접수
     triggerGlosses: [접수]
+    # 이 창구는 welfare.* 가 막혀 있다. 조회를 시도했다가 거부되고 문서로 넘어가는 것이 권한 분리 시연(8.4)
+    welfareQuery: 진료비 지원
     docsRef: docs/registration.md
 packs:
   vocab: vocab.csv

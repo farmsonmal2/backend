@@ -49,9 +49,10 @@ public final class SkillFolder {
         Set<String> glosses = new HashSet<>();
         vocab.forEach(v -> glosses.add(v.get("gloss").asText()));
         c.path("intents").forEach(it -> {
-            it.path("triggerGlosses").forEach(g -> {
-                if (!glosses.contains(g.asText())) errors.add("intents." + it.path("code").asText() + ": triggerGloss '" + g.asText() + "' 가 vocab 에 없어요");
-            });
+            for (String field : List.of("triggerGlosses", "askGlosses"))
+                it.path(field).forEach(g -> {
+                    if (!glosses.contains(g.asText())) errors.add("intents." + it.path("code").asText() + ": " + field + " '" + g.asText() + "' 가 vocab 에 없어요");
+                });
             String ref = it.path("docsRef").asText(null);
             if (ref != null && !c.get("docs").has(ref)) errors.add("intents." + it.path("code").asText() + ": docsRef '" + ref + "' 파일이 없어요");
         });
