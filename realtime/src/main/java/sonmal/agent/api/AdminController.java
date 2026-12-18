@@ -7,6 +7,7 @@ import static sonmal.agent.api.JournalController.json;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import jakarta.servlet.http.HttpServletRequest;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
@@ -56,8 +57,8 @@ class AdminController {
 
     /** 5.3 */
     @PostMapping("/login")
-    JsonNode login(@RequestBody JsonNode req) {
-        return JSON.createObjectNode().put("accessToken", auth.login(req.path("username").asText(), req.path("password").asText()))
+    JsonNode login(@RequestBody JsonNode req, HttpServletRequest http) {
+        return JSON.createObjectNode().put("accessToken", auth.login(req.path("username").asText(), req.path("password").asText(), http.getRemoteAddr()))
                 .put("expiresIn", AdminAuth.EXPIRES_IN);
     }
 

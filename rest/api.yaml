@@ -55,6 +55,7 @@ paths:
               schema: { $ref: '#/components/schemas/Login' }
               example: { accessToken: eyJhbGciOi..., expiresIn: 3600 }
         '400': { $ref: '#/components/responses/Error' }
+        '429': { description: '같은 주소에서 1분에 5번 틀림 (RATE_LIMITED). 1분 뒤 다시', content: { application/json: { schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' } } } }
         '401': { $ref: '#/components/responses/Error' }
   /api/admin/skills:
     get:

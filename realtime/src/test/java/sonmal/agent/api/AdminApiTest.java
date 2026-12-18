@@ -58,8 +58,8 @@ class AdminApiTest extends ApiTestBase {
     @Test
     void unsetAccountCannotLogInAndShortSecretFails() {
         String secret = "x".repeat(32);
-        assertThrows(AgentException.class, () -> new AdminAuth("admin", "", secret).login("admin", ""));
-        assertThrows(AgentException.class, () -> new AdminAuth("admin", "pw", "").login("admin", "pw"));
+        assertThrows(AgentException.class, () -> new AdminAuth("admin", "", secret).login("admin", "", "a"));
+        assertThrows(AgentException.class, () -> new AdminAuth("admin", "pw", "").login("admin", "pw", "a"));
         assertThrows(IllegalStateException.class, () -> new AdminAuth("admin", "pw", "short"));
     }
 
@@ -165,5 +165,32 @@ class AdminApiTest extends ApiTestBase {
         mvc.perform(options("/api/admin/skills/hospital/tools").header("Origin", "https://ok.test").header("Access-Control-Request-Method", "PUT")
                         .header("Access-Control-Request-Headers", "Authorization, Content-Type"))
                 .andExpect(status().isOk()).andExpect(header().string("Access-Control-Allow-Origin", "https://ok.test"));
+    }
+
+    ResultActions login(String address, String password) throws Exception {
+        return mvc.perform(body(post("/api/admin/login"), "{\"username\":\"admin\",\"password\":\"" + password + "\"}").with(r -> { r.setRemoteAddr(address); return r; }));
+    }
+
+    @Test
+    void fiveWrongLoginsBlockThatAddressOnly() throws Exception {
+        for (int i = 0; i < 4; i++) error(login("10.0.0.1", "x"), 401, "UNAUTHORIZED");
+        login("10.0.0.1", "pw").andExpect(status().isOk()); // 맞으면 다시 0부터
+        for (int i = 0; i < 5; i++) error(login("10.0.0.1", "x"), 401, "UNAUTHORIZED");
+        error(login("10.0.0.1", "pw"), 429, "RATE_LIMITED");
+        login("10.0.0.2", "pw").andExpect(status().isOk());
+    }
+
+    @Test
+    void blockEndsAfterOneMinute() {
+        var l = new LoginLimiter();
+        for (int i = 0; i < LoginLimiter.MAX; i++) l.attempt("a", 1000 + i);
+        assertThrows(AgentException.class, () -> l.attempt("a", 1000 + LoginLimiter.WINDOW_MS - 1));
+        l.attempt("a", 1000 + LoginLimiter.WINDOW_MS);
+    }
+
+    @Test
+    void healthNeedsNoLoginAndReportsParts() throws Exception {
+        mvc.perform(get("/health")).andExpect(status().isOk()).andExpect(content().json("""
+                {"status":"degraded","components":{"db":"up","llm":"down","stt":"down","recognizer":"down"},"version":"1.0.0"}""", JsonCompareMode.STRICT));
     }
 }

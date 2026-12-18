@@ -139,4 +139,13 @@ class JournalWriterTest {
         assertNotNull(JournalWriter.problem("", "x", SKILL.path("vocab")));
         assertFalse(SKILL.path("vocab").isEmpty());
     }
+
+    @Test
+    void upChecksServer() {
+        server.createContext("/v1/models", ex -> { ex.sendResponseHeaders(status, -1); ex.close(); });
+        assertTrue(new Llm(url(), "m", "").up());
+        status = 500;
+        assertFalse(new Llm(url(), "m", "").up());
+        assertFalse(new Llm("", "m", "").up());
+    }
 }

@@ -26,6 +26,7 @@ class AdminAuth implements HandlerInterceptor {
     private static final ObjectMapper JSON = new ObjectMapper();
     private static final Base64.Encoder B64 = Base64.getUrlEncoder().withoutPadding();
     private static final String HEADER = B64.encodeToString("{\"alg\":\"HS256\",\"typ\":\"JWT\"}".getBytes(StandardCharsets.UTF_8));
+    private final LoginLimiter limiter = new LoginLimiter();
     private final String username, password, secret;
 
     AdminAuth(@Value("${sonmal.admin-username}") String username, @Value("${sonmal.admin-password}") String password,
@@ -37,10 +38,11 @@ class AdminAuth implements HandlerInterceptor {
         this.secret = secret;
     }
 
-    // shortcut: 로그인 실패 횟수를 제한하지 않는다. 인터넷에 공개할 때는 리버스 프록시에서 제한한다.
-    String login(String user, String pass) {
+    String login(String user, String pass, String address) {
+        limiter.attempt(address, System.currentTimeMillis());
         boolean ok = !password.isEmpty() && !secret.isEmpty() && same(username, user) & same(password, pass);
         if (!ok) throw new AgentException("UNAUTHORIZED", "아이디나 비밀번호가 틀려요.", false);
+        limiter.success(address);
         return issue(Instant.now().getEpochSecond() + EXPIRES_IN);
     }
 

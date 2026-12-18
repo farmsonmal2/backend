@@ -26,6 +26,21 @@ public class Llm {
         this.key = key;
     }
 
+    /** 서버가 답하는지 (문장은 만들지 않는다). 모델 목록은 OpenAI 호환 서버면 다 있다. */
+    public boolean up() {
+        if (url.isBlank()) return false;
+        var req = HttpRequest.newBuilder(URI.create(url + "/v1/models")).timeout(Duration.ofMillis(700));
+        if (!key.isBlank()) req.header("Authorization", "Bearer " + key);
+        try {
+            return http.send(req.build(), BodyHandlers.discarding()).statusCode() == 200;
+        } catch (IOException e) {
+            return false;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
+    }
+
     /** 답의 모양을 JSON Schema 로 강제한다. 모양이 맞아도 내용은 부르는 쪽이 검사한다. */
     public JsonNode json(String system, JsonNode user, String schema, int maxTokens) throws IOException {
         if (url.isBlank()) throw new IOException("LLM_URL 이 비어 있어요");
