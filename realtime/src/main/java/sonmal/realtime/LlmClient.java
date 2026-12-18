@@ -26,7 +26,8 @@ class LlmClient {
             1. 존댓말 한 문장으로 쓴다.
             2. glosses에 없는 금액·날짜·이름·기관명을 넣지 않는다.
             3. keepAsIs의 단어(급여명·기관명·고위험 단어)는 글자를 바꾸지 않고 그대로 쓴다.
-            4. previous는 말투를 맞추는 데만 쓰고 내용을 가져오지 않는다.""";
+            4. previous는 말투를 맞추는 데만 쓰고 내용을 가져오지 않는다.
+            5. glosses에 없는 행동·요청(신청, 문의 등)이나 내용을 덧붙이지 않는다. 조사·어미만 채운다.""";
 
     /** fallback 이면 text 는 glosses 를 빈칸으로 이은 대체 자막. */
     record Draft(String text, boolean fallback) {}
