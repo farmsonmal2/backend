@@ -568,6 +568,33 @@ class GatewayTest {
     }
 
     @Test
+    void testRecognizeRunsRecordingThroughSegmenterAndModel() throws Exception {
+        useModelV0Vocab(); // 테스트 설정은 4단어 v0 모델
+        realtime.reloadSkill("welfare-center", "test");
+        try {
+            JsonNode res = realtime.testRecognize(JSON.readTree("{\"skillId\":\"welfare-center\",\"recordingPath\":\"eval/recordings/장애인연금__P01__05.kp.json\"}"));
+            assertFalse(res.has("mock"));
+            assertTrue(res.get("recognizeMs").asLong() >= 0);
+            JsonNode words = res.get("words");
+            assertFalse(words.isEmpty(), res.toString());
+            JsonNode w = words.get(0);
+            assertEquals(0, w.get("i").asInt());
+            assertTrue(w.get("top3").size() >= 1 && w.get("top3").size() <= 3);
+            assertTrue(Set.of("장애인연금", "장애수당", "신청").contains(w.at("/top3/0/gloss").asText()), w.toString()); // v0 어휘 안에서만
+            // 녹화의 사람 구간(약 300~1900ms)과 겹친다
+            assertTrue(w.get("startMs").asLong() < 1900 && w.get("endMs").asLong() > 300, w.toString());
+
+            for (String bad : new String[] {"../hospital/eval/recordings/x.kp.json", "eval/recordings/없음.kp.json", "SKILL.md"}) {
+                var e = assertThrows(AgentException.class, () -> realtime.testRecognize(
+                        JSON.createObjectNode().put("skillId", "welfare-center").put("recordingPath", bad)));
+                assertEquals("BAD_REQUEST", e.code(), bad);
+            }
+        } finally {
+            realtime.reloadSkill("welfare-center", "test");
+        }
+    }
+
+    @Test
     void kpFrameEdgeCases() throws Exception {
         var o = officer("CC-102");
         o.until("hello");

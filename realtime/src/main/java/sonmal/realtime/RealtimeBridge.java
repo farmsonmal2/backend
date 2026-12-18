@@ -3,11 +3,15 @@ package sonmal.realtime;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.text.Normalizer;
 import java.util.ArrayList;
 import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import sonmal.agent.AgentException;
 import sonmal.agent.RealtimePort;
@@ -18,9 +22,11 @@ class RealtimeBridge implements RealtimePort {
     private static final Logger log = LoggerFactory.getLogger(RealtimeBridge.class);
     private static final ObjectMapper JSON = new ObjectMapper();
     private final GatewayHandler gateway;
+    private final Path skillsDir;
 
-    RealtimeBridge(GatewayHandler gateway) {
+    RealtimeBridge(GatewayHandler gateway, @Value("${sonmal.skills-dir:../skills}") String skillsDir) {
         this.gateway = gateway;
+        this.skillsDir = Path.of(skillsDir).toAbsolutePath().normalize();
     }
 
     @Override
@@ -52,20 +58,34 @@ class RealtimeBridge implements RealtimePort {
     @Override
     public boolean sttUp() { return gateway.sttUp(); }
 
-    // ===== 여기부터 MOCK (유현이 실제 구현으로 바꿀 곳) =====
-    // 바꾼 뒤에는 응답의 "mock": true 를 빼 주세요. 그 값이 있으면 관리 웹 Eval 점수에 mock 표시가 붙어요.
-
     /**
-     * 4.10 test/recognize: {skillId, recordingPath} → {words, recognizeMs}.
-     * TODO(유현): skills/{skillId}/{recordingPath} 의 .kp.json 을 읽어 7.1 구간 나누기 + 6.4 인식을 돌려 주세요.
-     * 지금은 파일을 읽지 않고 이름 앞부분(장애인연금__P04__01.kp.json → 장애인연금)을 0.9점으로 인식한 것처럼 돌려줘요.
+     * 4.10 test/recognize: {skillId, recordingPath} → {words, recognizeMs}. skills/{skillId}/{recordingPath} 의 녹화 파일을
+     * 상담 때와 같은 구간 나누기(7.1) + 인식(6.4)으로 돌린다.
      */
     @Override
     public JsonNode testRecognize(JsonNode req) {
-        String path = Normalizer.normalize(req.path("recordingPath").asText(), Normalizer.Form.NFC); // macOS 파일 이름은 자모가 나뉘어 있을 수 있다
-        ObjectNode out = JSON.createObjectNode().put("recognizeMs", 0).put("mock", true);
-        ObjectNode word = out.putArray("words").addObject().put("i", 0).put("startMs", 0).put("endMs", 1000);
-        word.putArray("top3").addObject().put("gloss", path.substring(path.lastIndexOf('/') + 1).split("__")[0]).put("score", 0.9);
-        return out;
+        String skillId = req.path("skillId").asText();
+        String rel = Normalizer.normalize(req.path("recordingPath").asText(), Normalizer.Form.NFC); // macOS 파일 이름은 자모가 나뉘어 있을 수 있다
+        Path dir = skillsDir.resolve(skillId).normalize(), file = dir.resolve(rel).normalize();
+        if (skillId.isBlank() || rel.isBlank() || !dir.startsWith(skillsDir) || !file.startsWith(dir) || !rel.endsWith(".kp.json"))
+            throw new AgentException("BAD_REQUEST", "recordingPath 는 Skill 폴더 안의 .kp.json 이어야 해요: " + rel, false);
+        JsonNode rec;
+        try {
+            rec = JSON.readTree(file.toFile());
+        } catch (IOException e) {
+            throw new AgentException("BAD_REQUEST", "녹화 파일을 읽지 못했어요: " + rel, false);
+        }
+        long t = System.nanoTime();
+        ArrayNode words;
+        try {
+            words = gateway.recognizeRecording(skillId, rec.path("frames"));
+        } catch (IllegalArgumentException e) {
+            throw new AgentException("BAD_REQUEST", rel + ": " + e.getMessage(), false);
+        } catch (ai.onnxruntime.OrtException e) {
+            throw new IllegalStateException("인식 실패: " + rel, e);
+        }
+        ObjectNode out = JSON.createObjectNode();
+        out.set("words", words);
+        return out.put("recognizeMs", (System.nanoTime() - t) / 1_000_000);
     }
 }

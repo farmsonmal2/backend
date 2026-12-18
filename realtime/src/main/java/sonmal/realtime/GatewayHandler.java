@@ -3,6 +3,7 @@ package sonmal.realtime;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -761,6 +762,40 @@ public class GatewayHandler extends TextWebSocketHandler {
     /** 4.10 test/translate: 세션 없이 문장 만들기만. */
     LlmClient.Draft testTranslate(String skillId, List<String> glosses) {
         return translate(glosses, highRisk(vocab(skillId)), null);
+    }
+
+    /**
+     * 4.10 test/recognize: 녹화 파일(6.3)의 frames 를 상담 때와 같은 분할기(7.1)·단어 모델(6.4)로 돌린다.
+     * startMs/endMs 는 첫 프레임 기준 (사람 segments 와 같은 기준). 형식이 틀린 프레임이 있으면 IllegalArgumentException.
+     */
+    ArrayNode recognizeRecording(String skillId, JsonNode frames) throws ai.onnxruntime.OrtException {
+        List<JsonNode> fr = new ArrayList<>();
+        frames.forEach(fr::add);
+        fr.sort(java.util.Comparator.comparingLong(p -> p.path("captureTs").asLong()));
+        var out = JSON.createArrayNode();
+        if (fr.isEmpty()) return out;
+        long t0 = fr.get(0).path("captureTs").asLong();
+        Set<Integer> ids = allowed(skillId);
+        var seg = new Segmenter();
+        List<Segmenter.Word> words = new ArrayList<>();
+        for (JsonNode p : fr) {
+            Segmenter.Frame f = frame(p);
+            if (f == null) throw new IllegalArgumentException("kp.frame 형식이 다른 프레임: " + p.path("frameId").asText("?"));
+            Segmenter.Step st = seg.push(f);
+            if (st != null && st.word() != null) words.add(st.word());
+        }
+        Segmenter.Step last = seg.flush();
+        if (last != null && last.word() != null) words.add(last.word());
+        for (Segmenter.Word w : words) {
+            List<JsonNode> in = fr.stream().filter(p -> p.get("captureTs").asLong() >= w.startMs() && p.get("captureTs").asLong() <= w.endMs()).toList();
+            List<WordModel.Candidate> top3 = in.isEmpty() ? List.of() : model.top3(model.logits(Preprocess.tensor(in)), ids);
+            if (top3.isEmpty()) continue; // 상담 때처럼 결과 없는 구간은 버린다
+            var word = out.addObject().put("i", out.size() - 1);
+            var top = word.putArray("top3");
+            top3.forEach(c -> top.addObject().put("gloss", c.gloss()).put("score", Math.round(c.score() * 1000) / 1000.0));
+            word.put("startMs", w.startMs() - t0).put("endMs", w.endMs() - t0);
+        }
+        return out;
     }
 
     /** 4.11 recognizer: 단어 모델이 빈 입력 하나를 추론할 수 있으면 up. */

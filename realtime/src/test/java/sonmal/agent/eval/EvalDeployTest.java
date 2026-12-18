@@ -55,7 +55,7 @@ class EvalDeployTest {
             ObjectNode r = eval.score(skills.deployed(s).orElseThrow());
             assertTrue(r.get("failures").isEmpty(), r.toString());
             assertEquals(1.0, r.at("/metrics/accuracy").asDouble());
-            // test/translate 가 실제 구현이 됐고 번들 Eval 에는 녹화(test/recognize mock) 문항이 없어 임시 점수가 아니다
+            // test/translate·test/recognize 가 실제 구현이라 임시 점수가 아니다
             assertFalse(r.at("/metrics/mock").asBoolean());
             assertTrue(r.at("/metrics/fallbackCases").asInt() > 0, "LLM 없이 낸 점수라는 표시");
             assertTrue(EvalRunner.passed(r.get("metrics")));
@@ -73,6 +73,9 @@ class EvalDeployTest {
                  {"id":"intent","input":{"glosses":["상담"]},"expect":{"intent":"apply_disability_pension"}},
                  {"id":"rec","input":{"recording":"eval/recordings/장애인연금__P04__01.kp.json"},"expect":{"keyWords":["장애인연금"],"highRisk":["장애인연금"]}},
                  {"id":"broken","input":{"words":[{"i":0}]},"expect":{"decision":"pass"}}]"""));
+        // 채점만 보는 시험: 녹화 인식 결과는 정해 둔다 (실제 인식은 GatewayTest)
+        doReturn(JSON.readTree("{\"words\":[{\"i\":0,\"top3\":[{\"gloss\":\"장애인연금\",\"score\":0.9}],\"startMs\":300,\"endMs\":1450}],\"recognizeMs\":1}"))
+                .when(realtime).testRecognize(any());
         JsonNode r = eval.score(skill);
         assertEquals("[\"HIGH_RISK_MISSED\",\"DECISION_MISMATCH\",\"KEY_WORD_MISSING\",\"INTENT_MISMATCH\",\"ERROR\"]", JSON.valueToTree(r.get("failures").findValuesAsText("reason")).toString());
         assertEquals(0.5, r.at("/metrics/accuracy").asDouble());
