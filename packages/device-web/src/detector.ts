@@ -14,8 +14,8 @@ export interface DetectorOptions {
   delegate?: 'GPU' | 'CPU';
   poseModel?: 'lite' | 'full';
   /**
-   * MediaPipe 손 판정은 "거울 반전된 셀카 이미지"를 가정한다. 웹캠 원본(반전 안 함)을 넣으면
-   * Left/Right가 피사체 기준과 뒤집혀 나오므로 기본값 true. 오른손만 들고 dev 페이지에서 rh로 잡히는지 확인 후 고정.
+   * MediaPipe 손 판정 Left/Right를 뒤집을지. 2026-12-18 웹캠 점검(tasks-vision 0.10.21, 반전 안 한 원본 입력)에서
+   * MediaPipe 판정이 이미 농인 본인 기준과 같았으므로 기본값 false. (명세서 6.1: 오른손만 들고 rh로 잡히는지 확인 후 고정)
    */
   swapHandedness?: boolean;
 }
@@ -25,8 +25,10 @@ export interface DetectRequest {
   ts: number; // detectForVideo용 단조 증가 시각 (performance.now())
   /** 손이 안 보여도 Pose·Face까지 돌릴지 (유휴 2fps 프레임) */
   forceFull: boolean;
-  /** 손이 보여도 Face를 건너뛸지 (지연이 33ms를 넘을 때 2프레임에 1번) */
+  /** 손이 보여도 Face를 건너뛸지 (느릴 때 pose와 번갈아) */
   skipFace: boolean;
+  /** 손이 보여도 Pose를 건너뛸지 (느릴 때 face와 번갈아) */
+  skipPose?: boolean;
 }
 
 export interface DetectResult {
@@ -37,6 +39,10 @@ export interface DetectResult {
   ranPose: boolean;
   ranFace: boolean;
   ms: number;
+  /** 모델별 시간 (점검용) */
+  msHand?: number;
+  msPose?: number;
+  msFace?: number;
 }
 
 const FACE_IDX: number[] = face40.indices;
@@ -58,6 +64,8 @@ export class Detector {
     private pose: PoseLandmarker,
     private face: FaceLandmarker,
     private swap: boolean,
+    /** 실제로 잡힌 실행 장치 */
+    readonly delegate: 'GPU' | 'CPU',
   ) {}
 
   static async create(o: DetectorOptions): Promise<Detector> {
@@ -83,14 +91,16 @@ export class Detector {
       ] as const);
     };
     let parts;
+    let used: 'GPU' | 'CPU' = o.delegate ?? 'GPU';
     try {
-      parts = await make(o.delegate ?? 'GPU');
+      parts = await make(used);
     } catch (e) {
-      if ((o.delegate ?? 'GPU') === 'CPU') throw e;
+      if (used === 'CPU') throw e;
       console.warn('[device-web] GPU delegate 실패, CPU로 전환', e);
+      used = 'CPU';
       parts = await make('CPU');
     }
-    return new Detector(parts[0], parts[1], parts[2], o.swapHandedness ?? true);
+    return new Detector(parts[0], parts[1], parts[2], o.swapHandedness ?? false, used);
   }
 
   detect(req: DetectRequest): DetectResult {
@@ -98,6 +108,7 @@ export class Detector {
     const res: DetectResult = { ranPose: false, ranFace: false, ms: 0 };
 
     const h = this.hand.detectForVideo(req.image, req.ts);
+    res.msHand = performance.now() - t0;
     h.landmarks.forEach((lm, i) => {
       const label = h.handedness[i]?.[0]?.categoryName; // 'Left' | 'Right'
       let side: 'lh' | 'rh' = (label === 'Left') !== this.swap ? 'lh' : 'rh';
@@ -107,11 +118,18 @@ export class Detector {
 
     const hands = !!(res.lh || res.rh);
     if (hands || req.forceFull) {
-      const p = this.pose.detectForVideo(req.image, req.ts);
-      res.ranPose = true;
-      if (p.landmarks[0]) res.pose = flat(p.landmarks[0].slice(0, 25));
-      if (!req.skipFace || !hands) {
+      // 손이 보이는데 느릴 때는 pose와 face를 프레임마다 번갈아 돌린다 (쉬는 쪽은 webcam.ts가 직전 값을 씀)
+      if (!(hands && req.skipPose)) {
+        const t2 = performance.now();
+        const p = this.pose.detectForVideo(req.image, req.ts);
+        res.msPose = performance.now() - t2;
+        res.ranPose = true;
+        if (p.landmarks[0]) res.pose = flat(p.landmarks[0].slice(0, 25));
+      }
+      if (!(hands && req.skipFace)) {
+        const t3 = performance.now();
         const f = this.face.detectForVideo(req.image, req.ts);
+        res.msFace = performance.now() - t3;
         res.ranFace = true;
         if (f.faceLandmarks[0]) res.face = flat(f.faceLandmarks[0], FACE_IDX);
       }

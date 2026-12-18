@@ -89,7 +89,12 @@ labels.json은 vocab.csv의 modelIndex에서 만든다 (번호는 0부터 빈칸
 - **유휴 fps**: 손 감지는 매 프레임(최대 30fps), 손이 없으면 Pose·Face와 onFrame만 2fps.
 - **지연**: detect 평균이 30ms를 넘으면 Face를 2프레임에 1번, 사이 프레임은 직전 값.
 - **pose 필수**: 사람이 안 잡혀도 pose는 직전 값, 그것도 없으면 0 75개를 보냄.
-- **손 좌우**: `swapHandedness` 기본 true (MediaPipe는 거울 반전 이미지를 가정). dev 페이지에서 오른손만 들어 **R**로 잡히는지 확인 후 고정.
+- **손 좌우 (확정 2026-12-18)**: `swapHandedness` 기본 **false**. 웹캠 원본(반전 안 함)에서 MediaPipe 라벨이 그대로 맞음을 dev 페이지로 확인 (오른손 → rh, 파란 R).
+- **성능 (확정 2026-12-18, Mac + GPU, 1280×720)**: 손 들었을 때 emit 약 28fps, frame→onFrame 40ms 초반.
+  - Worker에는 640×360으로 줄인 프레임을 보냄 (좌표는 0~1이라 그대로, frameW/H는 원본 1280×720).
+  - Worker 처리 중에 다음 프레임을 미리 보냄 (최대 2개). 처리량이 detect 시간에 맞춰지는 대신 지연이 몇 ms 늘어남.
+  - 느릴 때(detect EMA > 30ms) 손은 매 프레임, pose와 face는 번갈아 실행하고 쉬는 쪽은 직전 값 사용. 명세서는 face 건너뛰기만 언급해서 실시간 쪽에 공유 필요.
+  - dev 페이지 통계: 실행 스레드/GPU·CPU, 모델별 ms(hand/pose/face).
 - **expr**: 손을 내린 프레임 최근 10개 중앙값이 기준선. 4개 미만(손 내린 지 약 2초 전)이면 expr 없음. `createWebcamSource(video, { expr: false })`로 끌 수 있음.
 - **frameId**: 소스 start마다 0부터. 명세서는 "연결마다"이므로 WS 재연결 때 맞춰야 함 → 소윤과 확인.
 - **meta.json**: 명세서 v1.1 형식 그대로 (`labelsSha256` = labels.json 바이트의 SHA-256 hex).

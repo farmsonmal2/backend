@@ -78,8 +78,9 @@ $('camStart').onclick = async () => {
     swapHandedness: $<HTMLInputElement>('swap').checked,
     onStats: (s) => {
       $('stats').textContent =
-        `${s.thread} | emit ${s.emitFps.toFixed(1)}fps | detect ${s.detectMs.toFixed(1)}ms | ` +
+        `${s.thread}/${s.delegate} | emit ${s.emitFps.toFixed(1)}fps | detect ${s.detectMs.toFixed(1)}ms | ` +
         `frame→onFrame ${s.latencyMs.toFixed(1)}ms | faceStride ${s.faceStride} | dropped ${s.dropped}` +
+        `\n손 있을 때 hand ${s.msHand.toFixed(1)} / pose ${s.msPose.toFixed(1)} / face ${s.msFace.toFixed(1)} ms` +
         (lastFrame ? `\n#${lastFrame.frameId} ${lastFrame.frameW}x${lastFrame.frameH}${lastFrame.frameW === 1280 && lastFrame.frameH === 720 ? '' : ' ⚠ 1280x720 아님'} hands=${lastFrame.handsVisible} ${lens(lastFrame)}` : '');
     },
   });

@@ -27,7 +27,7 @@ self.onmessage = async (e: MessageEvent<WorkerIn>) => {
     try {
       await preloadWasmLoader(m.options.assetBase);
       det = await Detector.create(m.options);
-      self.postMessage({ type: 'ready' });
+      self.postMessage({ type: 'ready', delegate: det.delegate });
     } catch (err) {
       self.postMessage({ type: 'error', message: String(err) });
     }

@@ -24,7 +24,7 @@
     <div class="stage"><video id="video" muted playsinline></video><canvas id="overlay" width="640" height="360"></canvas></div>
     <div id="stats">-</div>
     <div id="expr">expr: -</div>
-    <p class="hint">미리 보기는 거울 반전, 좌표는 원본 기준. 오른손만 들었을 때 <b>R</b>(파랑)로 잡혀야 합니다. 반대면 "손 좌우 바꿈"을 끄세요.<br/>
+    <p class="hint">미리 보기는 거울 반전, 좌표는 원본 기준. 오른손만 들었을 때 <b>R</b>(파랑)로 잡혀야 합니다. 반대면 "손 좌우 바꿈"을 켜세요 (기본 꺼짐).<br/>
       노란 점·번호 = face40 (번호는 indices 배열 위치 0~39).<br/>
       expr = 손을 내린 상태 약 2초 뒤부터 나옵니다 (기준선). 눈썹을 올리면 browUp +, 고개를 저으면 headYaw가 ±로 흔들려야 합니다.</p>
   </div>
@@ -32,7 +32,7 @@
     <fieldset><legend>카메라</legend>
       <label>실행 <select id="thread"><option value="auto">auto (worker 우선)</option><option value="worker">worker</option><option value="main">main</option></select></label>
       <label>Pose <select id="pose"><option>lite</option><option>full</option></select></label>
-      <label><input type="checkbox" id="swap" checked /> 손 좌우 바꿈 (swapHandedness)</label>
+      <label><input type="checkbox" id="swap" /> 손 좌우 바꿈 (swapHandedness)</label>
       <label><input type="checkbox" id="faceIdx" checked /> face40 번호 표시</label>
       <button id="camStart">시작</button> <button id="camStop">정지</button>
     </fieldset>
