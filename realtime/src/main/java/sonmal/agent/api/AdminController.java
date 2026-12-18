@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.transaction.annotation.Transactional;
@@ -23,13 +24,15 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import sonmal.agent.AgentException;
 import sonmal.agent.Masking;
+import sonmal.agent.eval.EvalRunner;
 import sonmal.agent.skill.SkillStore;
 import sonmal.agent.tools.ToolGateway;
 
-/** 관리 웹 조회 API (명세서 5.3~5.8). 로그인 빼고는 AdminAuth 가 먼저 JWT 를 검사한다. */
+/** 관리 웹 API (명세서 5.3~5.8). 로그인 빼고는 AdminAuth 가 먼저 JWT 를 검사한다. */
 @RestController
 @RequestMapping("/api/admin")
 class AdminController {
@@ -38,8 +41,10 @@ class AdminController {
     private final AdminAuth auth;
     private final SkillStore skills;
     private final ToolGateway tools;
+    private final EvalRunner eval;
 
-    AdminController(JdbcClient db, AdminAuth auth, SkillStore skills, ToolGateway tools) {
+    AdminController(JdbcClient db, AdminAuth auth, SkillStore skills, ToolGateway tools, EvalRunner eval) {
+        this.eval = eval;
         this.db = db;
         this.auth = auth;
         this.skills = skills;
@@ -53,14 +58,15 @@ class AdminController {
                 .put("expiresIn", AdminAuth.EXPIRES_IN);
     }
 
-    /** 5.4 Skill 마다 가장 최근 버전 한 줄. */
+    /** 5.4 Skill 마다 가장 최근 버전 한 줄 (SkillStore.latestVersion 과 같은 기준). */
     @GetMapping("/skills")
     JsonNode skills(@RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "20") int size) {
         return page("""
                 SELECT s.skill_id, s.name, v.version, v.status, e.run_id, e.status AS eval_status, e.metrics, e.finished_at,
                        ARRAY(SELECT counter_id FROM counter c WHERE c.skill_id = s.skill_id AND c.active ORDER BY counter_id) AS counters
                 FROM skill s
-                JOIN LATERAL (SELECT version, status FROM skill_version v WHERE v.skill_id = s.skill_id ORDER BY created_at DESC LIMIT 1) v ON true
+                JOIN LATERAL (SELECT version, status FROM skill_version v WHERE v.skill_id = s.skill_id AND\s""" + SkillStore.VISIBLE + """
+                 ORDER BY created_at DESC LIMIT 1) v ON true
                 LEFT JOIN LATERAL (SELECT * FROM eval_run e WHERE e.skill_id = s.skill_id AND e.version = v.version AND e.finished_at IS NOT NULL
                                    ORDER BY e.finished_at DESC LIMIT 1) e ON true""", "s.skill_id", Map.of(), page, size, (rs, n) -> {
             ObjectNode o = JSON.createObjectNode().put("skillId", rs.getString("skill_id")).put("name", rs.getString("name"))
@@ -70,7 +76,7 @@ class AdminController {
                 ObjectNode e = o.putObject("lastEval").put("runId", rs.getString("run_id")).put("passed", rs.getString("eval_status").equals("passed"));
                 if (rs.getString("metrics") != null) {
                     JsonNode m = json(rs.getString("metrics"));
-                    for (String k : List.of("accuracy", "highRiskRecall")) if (m.has(k)) e.set(k, m.get(k));
+                    for (String k : List.of("accuracy", "highRiskRecall", "mock")) if (m.has(k)) e.set(k, m.get(k));
                 }
                 e.put("finishedAt", iso(rs, "finished_at"));
             }
@@ -78,13 +84,32 @@ class AdminController {
         });
     }
 
-    /** 5.5 Eval 결과. 실행(POST)은 Eval 러너와 함께 만든다. */
+    /** 5.5 */
+    @PostMapping("/skills/{skillId}/eval-runs")
+    @ResponseStatus(HttpStatus.ACCEPTED)
+    JsonNode startEval(@PathVariable String skillId) {
+        return JSON.createObjectNode().put("runId", eval.start(skillId)).put("status", "running");
+    }
+
+    /** 5.6 */
+    @PostMapping("/skills/{skillId}/deploy")
+    JsonNode deploy(@PathVariable String skillId, @RequestBody JsonNode req) {
+        return eval.deploy(skillId, req.path("runId").asText());
+    }
+
+    /** 12.6 이전 버전으로 되돌리기. 본문 {version}. 명세서에 주소가 없어 새로 정했다. */
+    @PostMapping("/skills/{skillId}/rollback")
+    JsonNode rollback(@PathVariable String skillId, @RequestBody JsonNode req) {
+        return eval.rollback(skillId, req.path("version").asText());
+    }
+
+    /** 5.5 Eval 결과 */
     @GetMapping("/eval-runs/{runId}")
     JsonNode evalRun(@PathVariable String runId) {
         return db.sql("SELECT run_id, skill_id, version, status, metrics, failures FROM eval_run WHERE run_id = ?").param(runId).query((rs, n) -> {
             ObjectNode o = JSON.createObjectNode().put("runId", rs.getString("run_id")).put("skillId", rs.getString("skill_id"))
                     .put("version", rs.getString("version")).put("status", rs.getString("status"));
-            o.putObject("criteria").put("accuracyMin", 0.85).put("highRiskRecallMin", 1.0);
+            o.putObject("criteria").put("accuracyMin", EvalRunner.ACCURACY_MIN).put("highRiskRecallMin", EvalRunner.HIGH_RISK_RECALL_MIN);
             for (String k : List.of("metrics", "failures")) if (rs.getString(k) != null) o.set(k, json(rs.getString(k)));
             return o;
         }).optional().orElseThrow(() -> bad("없는 Eval 실행이에요: " + runId));

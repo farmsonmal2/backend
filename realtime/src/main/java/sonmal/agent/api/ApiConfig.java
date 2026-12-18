@@ -39,8 +39,10 @@ class ApiConfig implements WebMvcConfigurer {
     @RestControllerAdvice(basePackageClasses = ApiConfig.class)
     static class Errors {
         private static final Logger log = LoggerFactory.getLogger(Errors.class);
-        private static final Map<String, Integer> STATUS = Map.of("BAD_REQUEST", 400, "UNAUTHORIZED", 401, "FORBIDDEN", 403,
-                "SESSION_NOT_FOUND", 404, "JOURNAL_NOT_READY", 404);
+        private static final Map<String, Integer> STATUS = Map.ofEntries(
+                Map.entry("BAD_REQUEST", 400), Map.entry("UNAUTHORIZED", 401), Map.entry("FORBIDDEN", 403),
+                Map.entry("SESSION_NOT_FOUND", 404), Map.entry("JOURNAL_NOT_READY", 404),
+                Map.entry("EVAL_RUNNING", 409), Map.entry("EVAL_GATE_FAILED", 409));
 
         record ErrorBody(String code, String message, boolean retryable) {}
 

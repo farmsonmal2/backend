@@ -72,6 +72,46 @@ paths:
               example: { items: [{ skillId: hospital, name: 병원 원무 창구, version: 0.3.0, deployState: blocked, counters: [HP-001], lastEval: { runId: EV-0013, passed: false, accuracy: 0.79, highRiskRecall: 0.92, finishedAt: '2026-12-17T11:40:00+09:00' } }], page: 0, size: 20, total: 1 }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+  /api/admin/skills/{skillId}/eval-runs:
+    post:
+      summary: 5.5 Eval 시작 (가장 최근 버전). 결과는 GET /api/admin/eval-runs/{runId}
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      responses:
+        '202':
+          description: 시작함
+          content: { application/json: { example: { runId: EV-0014, status: running } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/skills/{skillId}/deploy:
+    post:
+      summary: 5.6 배포. 통과한 Eval 의 버전만 (아니면 409 EVAL_GATE_FAILED). 다음 상담부터 적용
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [runId], properties: { runId: { type: string } } }, example: { runId: EV-0014 } } } }
+      responses:
+        '200':
+          description: 배포됨
+          content: { application/json: { example: { skillId: welfare-center, version: 1.0.1, previousVersion: 1.0.0, deployState: deployed } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '409': { $ref: '#/components/responses/Error' }
+  /api/admin/skills/{skillId}/rollback:
+    post:
+      summary: 12.6 배포된 적 있는 버전으로 되돌리기 (명세서에 주소가 없어 새로 정함)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { schema: { type: object, required: [version], properties: { version: { type: string } } }, example: { version: 1.0.0 } } } }
+      responses:
+        '200':
+          description: 되돌림
+          content: { application/json: { example: { skillId: welfare-center, version: 1.0.0, previousVersion: 1.0.1, deployState: deployed } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
   /api/admin/eval-runs/{runId}:
     get:
       summary: 5.5 Eval 결과 (없는 runId 는 400)
@@ -247,6 +287,7 @@ components:
             passed: { type: boolean }
             accuracy: { type: number }
             highRiskRecall: { type: number }
+            mock: { type: boolean, description: '선택. true 면 실시간 mock 으로 낸 점수 (실제 성능 아님)' }
             finishedAt: { type: string, format: date-time }
     EvalRun:
       type: object
@@ -257,7 +298,7 @@ components:
         version: { type: string }
         status: { $ref: '../contracts/ws/common.schema.json#/$defs/EvalStatus' }
         criteria: { type: object, properties: { accuracyMin: { type: number }, highRiskRecallMin: { type: number } } }
-        metrics: { type: object, description: 끝났을 때만 }
+        metrics: { type: object, description: '끝났을 때만. mock: true 가 있으면 실시간 mock 으로 낸 점수' }
         failures: { type: array, items: { type: object }, description: 끝났을 때만 }
     Confirmation:
       type: object

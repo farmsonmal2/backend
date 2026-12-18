@@ -113,6 +113,35 @@ public class SkillStore implements InitializingBean {
                 .param(skillId).query(String.class).optional();
     }
 
+    /**
+     * 관리 화면에 보이고 시험할 버전: 지금 배포된 버전, 또는 그보다 새로 만든 아직 배포 전 버전.
+     * 되돌려서 내려간 버전(배포된 적 있지만 지금은 아님)과 패치 시험용 임시 버전("1.0.0+PT-0001")은 뺀다.
+     */
+    public Optional<String> latestVersion(String skillId) {
+        return db.sql("SELECT v.version FROM skill_version v JOIN skill s USING (skill_id) WHERE skill_id = ? AND " + VISIBLE + " ORDER BY v.created_at DESC LIMIT 1")
+                .param(skillId).query(String.class).optional();
+    }
+
+    /** s = skill, v = skill_version */
+    public static final String VISIBLE = "v.version NOT LIKE '%+%' AND (v.status <> 'deployed' OR v.version = s.deployed_version)";
+
+    /** 시험 결과를 배포 전 버전의 상태에 반영: 미달이면 blocked, 통과면 다시 draft(배포 대기). */
+    public void evaluated(String skillId, String version, boolean passed) {
+        db.sql("UPDATE skill_version SET status = ? WHERE skill_id = ? AND version = ? AND status <> 'deployed'")
+                .params(passed ? "draft" : "blocked", skillId, version).update();
+    }
+
+    public boolean wasDeployed(String skillId, String version) {
+        return db.sql("SELECT 1 FROM skill_version WHERE skill_id = ? AND version = ? AND status = 'deployed'").params(skillId, version).query(Integer.class).optional().isPresent();
+    }
+
+    /** 포인터를 옮긴다. 다음 상담부터 이 버전을 쓴다. 게이트 검사는 부르는 쪽(EvalRunner, 패치 승인)이 한다. */
+    @Transactional
+    public void deploy(String skillId, String version) {
+        db.sql("UPDATE skill_version SET status = 'deployed' WHERE skill_id = ? AND version = ?").params(skillId, version).update();
+        db.sql("UPDATE skill SET deployed_version = ? WHERE skill_id = ?").params(version, skillId).update();
+    }
+
     public Optional<ObjectNode> content(String skillId, String version) {
         String key = skillId + "@" + version;
         ObjectNode cached = versions.get(key);
