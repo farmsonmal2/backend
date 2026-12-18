@@ -329,12 +329,12 @@ class GatewayTest {
         t.until("hello");
         o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
         String sid = o.until("session.started").get("sessionId").asText();
-        turn(sid, 1, "\"접수\",\"원하다\"");
+        turn(sid, 1, "\"신청\",\"원하다\"");
         JsonNode p = o.until("doc.cards").get("payload");
         assertEquals("신분증", p.at("/cards/0/name").asText());
         assertFalse(p.has("service"));
         assertFalse(db.sql("SELECT allowed FROM audit_log WHERE session_id = ? AND action = 'tool:welfare.search'").param(sid).query(Boolean.class).single());
-        turn(sid, 2, "\"비염\",\"심하다\",\"오다\"");
+        turn(sid, 2, "\"코감기\",\"심하다\",\"오다\"");
         assertEquals("이비인후과", o.until("doc.cards").at("/payload/cards/0/name").asText());
         o.send("session.end", sid, "{\"reason\":\"done\"}");
         o.until("session.ended");

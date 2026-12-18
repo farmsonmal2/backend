@@ -40,7 +40,7 @@ class SkillStoreTest {
         store.load();
         store.load(); // 두 번 돌려도 같다
         assertEquals("1.1.0", store.deployedVersion("welfare-center").orElseThrow());
-        assertEquals("0.3.0", store.deployedVersion("hospital").orElseThrow());
+        assertEquals("0.4.0", store.deployedVersion("hospital").orElseThrow());
         assertEquals(1L, db.sql("SELECT count(*) FROM skill_version WHERE skill_id = 'welfare-center'").query(Long.class).single());
         assertEquals("deployed", db.sql("SELECT status FROM skill_version WHERE skill_id = 'hospital'").query(String.class).single());
     }

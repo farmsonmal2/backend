@@ -41,7 +41,7 @@ class DocIndexTest {
         var hit = docs.search("welfare-center", "1.1.0", "구비서류 신분증", 1).get(0);
         assertEquals("구비서류", hit.heading());
         assertTrue(hit.text().contains("통장 사본"));
-        assertEquals(0, docs.search("hospital", "0.3.0", "구비서류", 5).stream().filter(h -> h.path().contains("disability")).count(), "다른 Skill 문서는 안 나옴");
+        assertEquals(0, docs.search("hospital", "0.4.0", "구비서류", 5).stream().filter(h -> h.path().contains("disability")).count(), "다른 Skill 문서는 안 나옴");
     }
 
     @Test

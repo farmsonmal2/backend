@@ -2,15 +2,15 @@
 cases:
   - id: s9-register
     input:
-      glosses: [안녕하세요, 접수, 원하다]
+      glosses: [신청, 원하다]
     expect:
-      keyWords: [접수]
+      keyWords: [신청]
       intent: register_visit
-  - id: s10-rhinitis
+  - id: s10-cold
     input:
-      glosses: [비염, 심하다, 오다]
+      glosses: [코감기, 심하다, 오다]
     expect:
-      keyWords: [비염]
+      keyWords: [코감기]
       intent: guide_department
   - id: s11-thanks
     input:

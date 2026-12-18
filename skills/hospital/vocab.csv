@@ -1,4 +1,5 @@
 gloss,label,highRiskType,modelIndex,clipFile,thumbFile,durationMs,confusable,clipSource
+신청,신청,,2,apply.mp4,apply.jpg,1100,,nikl
 오다,왔어요,,3,come.mp4,come.jpg,900,,nikl
 원하다,원해요,,5,want.mp4,want.jpg,900,,nikl
 맞다,맞아요,,9,right.mp4,right.jpg,800,,nikl
@@ -8,4 +9,5 @@ gloss,label,highRiskType,modelIndex,clipFile,thumbFile,durationMs,confusable,cli
 접수,접수,,13,register.mp4,register.jpg,1200,,nikl
 비염,비염,,14,rhinitis.mp4,rhinitis.jpg,1200,,nikl
 심하다,심해요,,15,severe.mp4,severe.jpg,900,,nikl
+코감기,코감기,,16,cold.mp4,cold.jpg,1200,,nikl
 신분증,신분증,,,id-card.mp4,id-card.jpg,1400,,nikl

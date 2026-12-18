@@ -125,7 +125,7 @@ class EvalDeployTest {
             s = db.sql("SELECT status FROM eval_run WHERE run_id = ?").param(run).query(String.class).single();
         }
         assertEquals("passed", s);
-        String stuck = eval.begin("hospital", "0.3.0");
+        String stuck = eval.begin("hospital", "0.4.0");
         assertEquals("EVAL_RUNNING", assertThrows(AgentException.class, () -> eval.start("hospital")).code());
         eval.afterPropertiesSet(); // 서버를 다시 켠 것과 같다
         assertEquals("failed", db.sql("SELECT status FROM eval_run WHERE run_id = ?").param(stuck).query(String.class).single());

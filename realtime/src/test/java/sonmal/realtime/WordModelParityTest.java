@@ -95,4 +95,12 @@ class WordModelParityTest {
         var e = assertThrows(IOException.class, () -> new WordModel(tmp));
         assertTrue(e.getMessage().startsWith("MODEL_VOCAB_MISMATCH"));
     }
+
+    @Test
+    void bundledSkillsMatchCurrentModel() throws Exception {
+        try (var m = new WordModel(Path.of("../models/sign-word/v1"))) {
+            for (String skill : new String[] {"welfare-center", "hospital"})
+                assertEquals(null, m.checkVocab(sonmal.agent.skill.SkillFolder.read(Path.of("../skills", skill)).get("vocab")), skill);
+        }
+    }
 }

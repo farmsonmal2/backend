@@ -19,7 +19,7 @@ class IntentMatcherTest {
 
     @Test
     void scenarioWelfare() {
-        var s1 = List.of("안녕하세요", "장애인연금", "상담", "오다");
+        var s1 = List.of("장애인연금", "상담", "오다");
         var s2 = List.of("장애수당", "받다", "원하다");
         var s3 = List.of("신청", "어떻게");
         var s4 = List.of("장애인연금", "얼마", "받다");
@@ -42,8 +42,8 @@ class IntentMatcherTest {
 
     @Test
     void hospitalTriggersInSentence() {
-        assertEquals("register_visit", code(HOSPITAL, List.of(List.of("안녕하세요", "접수", "원하다"))));
-        assertEquals(null, code(HOSPITAL, List.of(List.of("안녕하세요"))));
-        assertEquals("guide_department", code(HOSPITAL, List.of(List.of("접수", "원하다"), List.of("비염", "심하다", "오다"))), "10번");
+        assertEquals("register_visit", code(HOSPITAL, List.of(List.of("신청", "원하다"))));
+        assertEquals(null, code(HOSPITAL, List.of(List.of("감사"))));
+        assertEquals("guide_department", code(HOSPITAL, List.of(List.of("신청", "원하다"), List.of("코감기", "심하다", "오다"))), "10번");
     }
 }

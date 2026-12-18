@@ -30,7 +30,7 @@ class SummaryCardTest {
     @Test
     void departmentIsNotADocument() throws Exception {
         JsonNode guide = JSON.readTree("""
-                {"intent":{"code":"guide_department","label":"진료과 안내"},"cards":[{"name":"이비인후과","note":"본관 2층","source":"skill_doc","sourceRef":"docs/departments.md#비염"}]}""");
+                {"intent":{"code":"guide_department","label":"진료과 안내"},"cards":[{"name":"이비인후과","note":"본관 2층","source":"skill_doc","sourceRef":"docs/departments.md#코감기"}]}""");
         JsonNode s = SummaryCard.build(SkillFolder.read(Path.of("../skills/hospital")), List.of(guide)).orElseThrow();
         assertTrue(s.get("docs").isEmpty());
         assertEquals("이비인후과 (본관 2층)", s.at("/next/0").asText());
