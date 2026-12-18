@@ -143,6 +143,14 @@ public class SkillStore implements InitializingBean {
         docs.copy(skillId, base, version);
     }
 
+    /** 폴더 없이 만든 새 Skill 의 첫 버전(draft). 이미 있는 skillId 면 DuplicateKeyException. */
+    @Transactional
+    public void create(String skillId, ObjectNode content) {
+        db.sql("INSERT INTO skill (skill_id, name) VALUES (?, ?)").params(skillId, content.get("name").asText()).update();
+        db.sql("INSERT INTO skill_version (skill_id, version, status, content, origin) VALUES (?, ?, 'draft', ?::jsonb, 'builder')")
+                .params(skillId, content.get("version").asText(), content.toString()).update();
+    }
+
     /** 패치 시험용 임시 버전을 지운다. */
     public void drop(String skillId, String version) {
         if (!version.contains("+")) throw new IllegalArgumentException("정식 버전은 지우지 않는다: " + version);

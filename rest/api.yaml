@@ -72,6 +72,66 @@ paths:
               example: { items: [{ skillId: hospital, name: 병원 원무 창구, version: 0.3.0, deployState: blocked, counters: [HP-001], lastEval: { runId: EV-0013, passed: false, accuracy: 0.79, highRiskRecall: 0.92, finishedAt: '2026-12-17T11:40:00+09:00' } }], page: 0, size: 20, total: 1 }
         '400': { $ref: '#/components/responses/Error' }
         '401': { $ref: '#/components/responses/Error' }
+  # 아래 네 개는 명세서에 API 가 없어 새로 정한 것 (기능과 화면구성 7, 8). 배포는 Eval 뒤 /deploy 로 한다
+    post:
+      summary: 대화로 만든 초안(draft)을 저장. 0.1.0 draft 가 생긴다 (명세서에 없어 새로 정함)
+      security: [{ adminJwt: [] }]
+      requestBody: { required: true, content: { application/json: { example: { skillId: bank-counter, name: 은행 창구, description: 통장 업무 상담, glosses: [통장, 신분증], intents: [{ code: open_account, label: 통장 만들기, triggerGlosses: [통장] }], highRisk: [{ type: account, gloss: 통장 }], features: [confirm, journal], confirmMode: strict } } } }
+      responses:
+        '201':
+          description: 저장됨
+          content: { application/json: { example: { skillId: bank-counter, version: 0.1.0, deployState: draft, needs: [{ type: clip_and_recording, gloss: 대출, reason: vocab에 없는 수어 단어라 클립과 학습 녹화가 필요 }] } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/skills/{skillId}/composition:
+    get:
+      summary: Skill 조립 화면에 그릴 지금 구성과 고를 수 있는 값(options)
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200':
+          description: 성공
+          content:
+            application/json:
+              example:
+                skillId: hospital
+                name: 병원 원무 창구
+                version: 0.3.0
+                packs: { vocab: [접수, 비염], docs: [docs/registration.md], risk: { amount: { from: number_unit, units: [원, 만원] } } }
+                intents: [{ code: register_visit, label: 진료 접수, triggerGlosses: [접수], docsRef: docs/registration.md }]
+                providers: { recognizer: onnx-word-v3, generator: vllm-sonmal-ko, stt: whisper, renderer: clip-concat, tts: browser }
+                features: [confirm, doc-guide, journal]
+                policy: { confirm: { mode: strict, timeoutMs: 15000, maxQueue: 3 }, handoff: { afterFailedConfirms: 2 } }
+                options: { providers: { recognizer: [onnx-word-v3, replay] }, features: [confirm, doc-guide, journal, summary-card], confirmModes: [standard, strict, minimal] }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/skills/{skillId}/versions:
+    post:
+      summary: Skill 조립 저장. 바꿀 것만 보내면 새 버전(draft)을 만든다
+      description: confirm 은 끌 수 없다. timeoutMs 5000~60000, maxQueue 1~10, afterFailedConfirms 1~5. 도구 권한은 /tools 로
+      security: [{ adminJwt: [] }]
+      parameters:
+        - { name: skillId, in: path, required: true, schema: { type: string } }
+      requestBody: { required: true, content: { application/json: { example: { features: [confirm, doc-guide, journal, summary-card], providers: { generator: gloss-join }, policy: { confirm: { mode: strict, timeoutMs: 20000 }, handoff: { afterFailedConfirms: 3 } } } } } }
+      responses:
+        '201':
+          description: 새 버전
+          content: { application/json: { example: { skillId: welfare-center, version: 1.0.1, baseVersion: 1.0.0, deployState: draft } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+  /api/admin/skill-drafts/chat:
+    post:
+      summary: 대화로 Skill 만들기. 서버는 대화를 저장하지 않으므로 messages 전체와 지난 draft 를 매번 보낸다
+      security: [{ adminJwt: [] }]
+      requestBody: { required: true, content: { application/json: { example: { messages: [{ role: user, text: 은행 창구용 Skill 만들어 줘 }] } } } }
+      responses:
+        '200':
+          description: reply 는 AI 의 말, options 는 버튼으로 보여 줄 답(없으면 빈 배열), needs 는 사람이 할 일
+          content: { application/json: { example: { reply: 어떤 업무를 상담하나요?, options: [통장 만들기, 대출], draft: { skillId: bank-counter, name: 은행 창구, description: 통장 업무 상담, glosses: [통장, 신분증], intents: [{ code: open_account, label: 통장 만들기, triggerGlosses: [통장] }], highRisk: [{ type: account, gloss: 통장 }], features: [confirm, journal], confirmMode: strict }, needs: [{ type: clip_and_recording, gloss: 대출, reason: vocab에 없는 수어 단어라 클립과 학습 녹화가 필요 }], evalCases: [] } } }
+        '400': { $ref: '#/components/responses/Error' }
+        '401': { $ref: '#/components/responses/Error' }
+        '504': { description: AI 가 답하지 않음 (UPSTREAM_TIMEOUT), content: { application/json: { schema: { $ref: '../contracts/ws/common.schema.json#/$defs/ErrorBody' } } } }
   /api/admin/skills/{skillId}/eval-runs:
     post:
       summary: 5.5 Eval 시작 (가장 최근 버전). 결과는 GET /api/admin/eval-runs/{runId}

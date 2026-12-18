@@ -12,19 +12,19 @@ import sonmal.agent.verify.Verifier;
  * 제안된 변경(LLM 답)을 검사해 Skill 에 적용하고, 문제를 재현하는 Eval 문항을 만든다 (명세서 12.6). DB·LLM 을 모른다.
  * LLM 답은 믿지 않는다: 허용한 op 만, 그 op 에 필요한 칸만 새로 만들어 옮긴다.
  */
-final class SkillPatcher {
+public final class SkillPatcher {
     private static final ObjectMapper JSON = new ObjectMapper();
 
-    final ObjectNode content; // 적용한 결과
-    final ArrayNode changes = JSON.createArrayNode(), evalCases = JSON.createArrayNode(), needs = JSON.createArrayNode();
+    public final ObjectNode content; // 적용한 결과
+    public final ArrayNode changes = JSON.createArrayNode(), evalCases = JSON.createArrayNode(), needs = JSON.createArrayNode();
     private final String casePrefix;
 
-    SkillPatcher(JsonNode base, String casePrefix) {
+    public SkillPatcher(JsonNode base, String casePrefix) {
         this.content = base.deepCopy();
         this.casePrefix = casePrefix;
     }
 
-    void apply(JsonNode change) {
+    public void apply(JsonNode change) {
         String op = change.path("op").asText();
         switch (op) {
             case "vocab.confusable.add" -> confusable(change.path("gloss").asText(), change.path("value").asText());
@@ -61,6 +61,11 @@ final class SkillPatcher {
         if (new Verifier(content).riskKey(gloss) != null) return; // 이미 고위험
         content.withObject("/risk/types/" + type).withArray("glosses").add(gloss);
         changes.addObject().put("op", "risk.add").put("type", type).put("gloss", gloss);
+        highRiskCase(gloss);
+    }
+
+    /** 확실하게 인식돼도 되묻는지 보는 문항 */
+    public void highRiskCase(String gloss) {
         wordCase(gloss, 0.95, null, 0).put("decision", "confirm").putArray("highRisk").add(gloss);
     }
 
@@ -87,7 +92,8 @@ final class SkillPatcher {
         changes.addObject().put("op", "intent.add").set("intent", intent);
         ObjectNode c = newCase();
         c.putObject("input").set("glosses", triggers.deepCopy());
-        c.putObject("expect").put("intent", code);
+        ObjectNode expect = c.putObject("expect").put("intent", code);
+        expect.set("keyWords", triggers.deepCopy());
         content.withArray("evalCases").add(c);
     }
 
