@@ -47,6 +47,9 @@ final class Segmenter {
     /** 문장이 시작되어 끝나기 전이면 true. */
     boolean active() { return open || !words.isEmpty(); }
 
+    /** 단어 구간 안이면 true. */
+    boolean inWord() { return inWord; }
+
     /** 단어나 문장이 끝난 프레임이면 Step, 아니면 null. captureTs 가 직전보다 늦지 않은 프레임은 버린다. */
     Step push(Frame f) {
         if (prev != null && f.ts() <= prev.ts()) return null;

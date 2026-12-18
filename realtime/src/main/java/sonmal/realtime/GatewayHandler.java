@@ -6,12 +6,16 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -31,7 +35,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 import sonmal.agent.AgentException;
 import sonmal.agent.AgentService;
 
-/** /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end (명세서 2~3장), 에이전트 push 중계 (4.9). 인식·되묻기 이벤트는 아직 없다. */
+/** /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end, kp.frame → recog.state/recog.partial (명세서 2~3장), 에이전트 push 중계 (4.9). 문장·되묻기 이벤트는 아직 없다. */
 @Component
 public class GatewayHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(GatewayHandler.class);
@@ -51,6 +55,9 @@ public class GatewayHandler extends TextWebSocketHandler {
         final AtomicInteger turns = new AtomicInteger();
         final Segmenter seg = new Segmenter();
         String state = "idle"; // 마지막으로 보낸 recog.state
+        final ArrayDeque<JsonNode> frames = new ArrayDeque<>(); // 진행 중 단어의 kp.frame payload
+        final List<List<WordModel.Candidate>> words = new ArrayList<>(); // 이번 문장 단어별 top3
+        String captionId, turnId; // 이번 문장, 첫 단어가 끝날 때 정한다
 
         Session(String id, long startedAt) {
             this.id = id;
@@ -70,8 +77,14 @@ public class GatewayHandler extends TextWebSocketHandler {
     private String lastDay = "";
     private long lastNo;
 
-    GatewayHandler(AgentService agent, @Value("${sonmal.device-tokens}") String deviceTokens) {
+    private final WordModel model;
+    private final Map<String, Set<Integer>> allowed = new ConcurrentHashMap<>(); // skillId -> 어휘의 modelIndex
+
+    GatewayHandler(AgentService agent, @Value("${sonmal.device-tokens}") String deviceTokens, @Value("${sonmal.model-dir}") String modelDir)
+            throws Exception {
         this.agent = agent;
+        this.model = new WordModel(Path.of(modelDir));
+        log.info("word model {} loaded from {} ({} labels)", model.version, modelDir, model.labels.size());
         for (String e : deviceTokens.split(",")) {
             String[] p = e.trim().split(":", 3);
             if (p.length == 3) tokens.put(p[0] + ":" + p[1], p[2]);
@@ -200,20 +213,82 @@ public class GatewayHandler extends TextWebSocketHandler {
             error(c, "BAD_MESSAGE", "kp.frame 형식이 달라요.", false, refSeq);
             return;
         }
+        JsonNode last = s.frames.peekLast();
+        if (last != null && last.get("captureTs").asLong() >= f.ts()) return; // 늦게 온 프레임 (분할기도 버린다)
+        s.frames.add(msg.get("payload"));
+        if (s.frames.size() > MAX_WORD_FRAMES) s.frames.poll();
         Segmenter.Step step = s.seg.push(f);
-        if (step != null && step.sentence() != null && !step.sentence().isEmpty()) {
-            log.info("sentence in {}: {} words", s.id, step.sentence().size());
-            recogState(c.counter, s, "processing", f.handsVisible());
-            // shortcut: 인식기를 붙이기 전이라 바로 idle 로 돌린다. 인식이 끝났을 때 idle 로 보내도록 옮긴다.
+        if (step != null && step.word() != null) recognize(c, s, step.word());
+        if (!s.seg.inWord()) s.frames.clear();
+        if (step != null && step.sentence() != null && !s.words.isEmpty()) {
+            log.info("sentence {} in {}: {}", s.captionId, s.id, s.words.stream().map(w -> w.get(0).gloss()).toList());
+            recogState(c, s, "processing", f.handsVisible());
+            // shortcut: 문장 만들기(7.2) 전이라 단어만 비우고 바로 idle 로 돌린다. caption.show 를 보낸 뒤 idle 로 옮긴다.
+            s.words.clear();
+            s.captionId = s.turnId = null;
         }
-        recogState(c.counter, s, s.seg.active() ? "signing" : "idle", f.handsVisible());
+        recogState(c, s, s.seg.active() ? "signing" : "idle", f.handsVisible());
     }
 
-    /** 상태가 바뀔 때만 보낸다. 프레임마다 손이 보였다 안 보였다 해도 쏟아지지 않는다. */
-    private void recogState(String counter, Session s, String state, boolean handsInFrame) {
+    // shortcut: 한 단어가 30fps 로 20초를 넘으면 앞쪽 프레임을 버린다. 실제로 그렇게 긴 단어가 나오면 분할기 기준을 다시 본다.
+    private static final int MAX_WORD_FRAMES = 600;
+
+    /** 단어 구간 하나를 인식해 이번 문장에 붙이고 recog.partial 을 보낸다 (명세서 6.4, 7.1). */
+    private void recognize(Conn c, Session s, Segmenter.Word w) {
+        List<JsonNode> in = s.frames.stream()
+                .filter(p -> p.get("captureTs").asLong() >= w.startMs() && p.get("captureTs").asLong() <= w.endMs()).toList();
+        if (in.isEmpty()) return; // 프레임 0개 구간은 추론하지 않는다
+        List<WordModel.Candidate> top3;
+        try {
+            long t = System.nanoTime();
+            top3 = model.top3(model.logits(Preprocess.tensor(in)), allowed(c.skill.get("skillId").asText()));
+            log.debug("word {}ms..{}ms ({} frames) -> {} in {}us", w.startMs(), w.endMs(), in.size(), top3, (System.nanoTime() - t) / 1000);
+        } catch (ai.onnxruntime.OrtException e) {
+            log.warn("word inference failed in {}: {}", s.id, e.toString());
+            return;
+        }
+        if (top3.isEmpty()) return; // 어휘가 비었거나 대조에 실패한 Skill
+        if (s.words.isEmpty()) {
+            String no = s.id.substring(s.id.lastIndexOf('-') + 1);
+            int turn = s.turns.incrementAndGet();
+            s.captionId = "C-%s-%03d".formatted(no, turn);
+            s.turnId = "T-%s-%03d".formatted(no, turn);
+        }
+        s.words.add(top3);
+        var p = JSON.createObjectNode().put("captionId", s.captionId);
+        var glosses = p.putArray("glosses");
+        s.words.forEach(top -> glosses.add(top.get(0).gloss()));
+        send(c, "recog.partial", s.id, p);
+    }
+
+    /** Skill 어휘의 modelIndex 집합. 6.4 대조에 실패하면 빈 집합(인식 결과를 내지 않음)으로 두고 로그를 남긴다. */
+    private Set<Integer> allowed(String skillId) {
+        Set<Integer> ids = allowed.computeIfAbsent(skillId, id -> {
+            JsonNode vocab;
+            try {
+                vocab = agent.vocab(id);
+            } catch (RuntimeException e) { // 배포된 Skill 이 없음 등: 기억하지 않고 다음 단어에 다시 묻는다
+                log.warn("vocab unavailable for {}: {}", id, e.toString());
+                return null;
+            }
+            String bad = model.checkVocab(vocab.path("vocab"));
+            if (bad != null) {
+                // shortcut: /health 에는 아직 안 남긴다 (명세서 6.4). /health 를 만들 때 이 결과를 같이 보여 준다.
+                log.error("MODEL_VOCAB_MISMATCH skill {} model {}: {}", id, model.version, bad);
+                return Set.of();
+            }
+            Set<Integer> out = new HashSet<>();
+            vocab.path("vocab").forEach(v -> { if (v.has("modelIndex")) out.add(v.get("modelIndex").asInt()); });
+            return Set.copyOf(out);
+        });
+        return ids == null ? Set.of() : ids;
+    }
+
+    /** 상태가 바뀔 때만 공무원 웹에 보낸다 (명세서 3.4). 프레임마다 손이 보였다 안 보였다 해도 쏟아지지 않는다. */
+    private void recogState(Conn c, Session s, String state, boolean handsInFrame) {
         if (state.equals(s.state)) return;
         s.state = state;
-        both(counter, "recog.state", s.id, JSON.createObjectNode().put("state", state).put("handsInFrame", handsInFrame));
+        send(c, "recog.state", s.id, JSON.createObjectNode().put("state", state).put("handsInFrame", handsInFrame));
     }
 
     /** 명세서 6.1 의 길이를 확인하고 구간 분할에 필요한 값만 꺼낸다. 형식이 틀리면 null. */

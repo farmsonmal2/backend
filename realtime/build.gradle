@@ -40,4 +40,6 @@ dependencies {
 tasks.named('test') {
 	useJUnitPlatform()
 	inputs.dir('../skills') // Skill 폴더가 바뀌면 테스트를 다시 돈다
+	// Windows 에서 ONNX Runtime 을 올린 뒤 IPv6 이중 스택 소켓이 WSAEFAULT(10014)로 깨진다 (RealtimeApplication.main 과 같은 값)
+	jvmArgs '-Djava.net.preferIPv4Stack=true'
 }

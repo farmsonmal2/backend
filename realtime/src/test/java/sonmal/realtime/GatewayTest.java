@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doCallRealMethod;
+import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -366,8 +367,22 @@ class GatewayTest {
                 .formatted(ts, hands, hands ? "\"lh\":" + java.util.Arrays.toString(lh) + "," : "", java.util.Arrays.toString(pose));
     }
 
+    /**
+     * 저장소의 단어 모델 v0 은 4단어라 16단어 번호표 어휘와 대조에 실패한다. 인식 시험은 v0 에 맞춘 어휘를 쓴다
+     * (오다는 일부러 뺌: 어휘 밖 출력 막기 확인용).
+     */
+    void useModelV0Vocab() throws IOException {
+        doReturn(JSON.readTree("""
+                {"skillId":"welfare-center","version":"1.0.0","thresholds":{"tauMin":0.35,"tauLow":0.70},"vocab":[
+                {"gloss":"장애인연금","label":"장애인연금","highRiskType":"benefit","modelIndex":0,"confusable":["장애수당"]},
+                {"gloss":"장애수당","label":"장애수당","highRiskType":"benefit","modelIndex":1,"confusable":["장애인연금"]},
+                {"gloss":"신청","label":"신청","modelIndex":2,"confusable":[]},
+                {"gloss":"신분증","label":"신분증","confusable":[]}],"fingerspell":{}}""")).when(agent).vocab("welfare-center");
+    }
+
     @Test
     void kpFramesDriveRecogState() throws Exception {
+        useModelV0Vocab();
         var o = officer("CC-104");
         var t = tablet("CC-104");
         t.until("hello");
@@ -382,10 +397,20 @@ class GatewayTest {
         assertEquals(keys(example("recog.state")), keys(signing));
         assertEquals(keys(example("recog.state").get("payload")), keys(signing.get("payload")));
         for (int i = 0; i < 40; i++, ts += 33) o.send("kp.frame", sid, kp(ts, false, 0, false));
+        JsonNode partial = o.until("recog.partial");
+        assertEquals(keys(example("recog.partial")), keys(partial));
+        assertEquals(keys(example("recog.partial").get("payload")), keys(partial.get("payload")));
+        String no = sid.substring(sid.lastIndexOf('-') + 1);
+        assertEquals("C-" + no + "-001", partial.at("/payload/captionId").asText());
+        assertEquals(1, partial.at("/payload/glosses").size());
+        // v0 어휘에 없는 "오다"(modelIndex 3)는 나오지 않는다
+        assertTrue(Set.of("장애인연금", "장애수당", "신청").contains(partial.at("/payload/glosses/0").asText()));
         assertEquals("processing", o.until("recog.state").at("/payload/state").asText());
         assertEquals("idle", o.until("recog.state").at("/payload/state").asText());
 
-        assertEquals("signing", t.until("recog.state").at("/payload/state").asText()); // 태블릿도 같이 받는다
+        t.send("ping", null, "{}"); // 태블릿은 recog.* 를 받지 않는다 (명세서 3.4·3.5)
+        for (JsonNode n; !(n = t.next()).get("type").asText().equals("pong"); )
+            assertFalse(n.get("type").asText().startsWith("recog."), "tablet got " + n);
         o.send("session.end", sid, "{\"reason\":\"done\"}");
         o.until("session.ended");
         o.ws.close();

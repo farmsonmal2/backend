@@ -7,6 +7,8 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 public class RealtimeApplication {
 
 	public static void main(String[] args) {
+		// Windows 에서 ONNX Runtime 을 올린 뒤 IPv6 이중 스택 소켓이 WSAEFAULT(10014)로 깨진다. 테스트는 build.gradle 에서 같은 값.
+		System.setProperty("java.net.preferIPv4Stack", "true");
 		SpringApplication.run(RealtimeApplication.class, args);
 	}
 
