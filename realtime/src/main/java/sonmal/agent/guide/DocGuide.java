@@ -36,7 +36,8 @@ public class DocGuide {
         this.realtime = realtime;
     }
 
-    public void guide(String sessionId, String turnId, JsonNode skill, JsonNode intent) {
+    /** @return 보낸 doc.cards payload (상담일지에 남긴다) */
+    public ObjectNode guide(String sessionId, String turnId, JsonNode skill, JsonNode intent) {
         ObjectNode payload = JSON.createObjectNode().put("turnId", turnId);
         payload.putObject("intent").put("code", intent.get("code").asText()).put("label", intent.get("label").asText());
         ArrayNode cards = JSON.createArrayNode();
@@ -60,6 +61,7 @@ public class DocGuide {
         payload.set("cards", cards);
         payload.put("cached", cached);
         realtime.getObject().push(sessionId, "officer", "doc.cards", payload);
+        return payload;
     }
 
     private void fromDocs(String sessionId, JsonNode skill, JsonNode intent, ArrayNode cards) {

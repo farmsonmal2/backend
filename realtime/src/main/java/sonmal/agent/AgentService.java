@@ -20,6 +20,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import sonmal.agent.guide.DocGuide;
 import sonmal.agent.guide.IntentMatcher;
+import sonmal.agent.journal.JournalWriter;
 import sonmal.agent.skill.SkillStore;
 import sonmal.agent.tools.ToolGateway;
 import sonmal.agent.verify.Verifier;
@@ -35,16 +36,18 @@ public class AgentService implements AgentPort {
 
     /** 진행 중인 상담. "이미 확인함"은 세션 동안만 필요해서 메모리에 둔다 (4.4). */
     record Live(String counterId, String skillId, String version, ObjectNode skill, Verifier verifier,
-                Set<String> confirmed, AtomicInteger confirmSeq, List<List<String>> deafGlosses, Set<String> sentIntents) {}
+                Set<String> confirmed, AtomicInteger confirmSeq, List<List<String>> deafGlosses, Set<String> sentIntents, List<ObjectNode> guides) {}
 
     // shortcut: 서버를 다시 켜면 진행 중인 상담을 잃는다 (SESSION_NOT_FOUND). 필요하면 session·confirmation 테이블에서 복구한다.
     private final Map<String, Live> live = new ConcurrentHashMap<>();
 
     private final DocGuide docGuide;
     private final ToolGateway tools;
+    private final JournalWriter journal;
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
 
-    AgentService(SkillStore skills, JdbcClient db, DocGuide docGuide, ToolGateway tools) {
+    AgentService(SkillStore skills, JdbcClient db, DocGuide docGuide, ToolGateway tools, JournalWriter journal) {
+        this.journal = journal;
         this.docGuide = docGuide;
         this.tools = tools;
         this.skills = skills;
@@ -100,7 +103,7 @@ public class AgentService implements AgentPort {
             db.sql("INSERT INTO session (session_id, counter_id, skill_id, skill_version, device_type, started_at) VALUES (?, ?, ?, ?, ?, ?)")
                     .params(sid, counterId, skillId, version, deviceType, startedAt).update();
             s = new Live(counterId, skillId, version, skill, new Verifier(skill, startedAt.getYear()),
-                    ConcurrentHashMap.newKeySet(), new AtomicInteger(), new CopyOnWriteArrayList<>(), ConcurrentHashMap.newKeySet());
+                    ConcurrentHashMap.newKeySet(), new AtomicInteger(), new CopyOnWriteArrayList<>(), ConcurrentHashMap.newKeySet(), new CopyOnWriteArrayList<>());
             live.put(sid, s);
         }
         ObjectNode out = JSON.createObjectNode().put("sessionId", sid);
@@ -153,19 +156,32 @@ public class AgentService implements AgentPort {
                         req.path("status").asText(null)).update();
         if (added == 0 || !speaker.equals("deaf")) return; // 같은 turn 이 다시 오면 한 번만 처리
         s.deafGlosses.add(glosses);
-        if (!s.skill.path("features").toString().contains("\"doc-guide\"")) return;
+        if (!feature(s.skill, "doc-guide")) return;
         IntentMatcher.match(s.skill.path("intents"), List.copyOf(s.deafGlosses))
                 .filter(it -> s.sentIntents.add(it.get("code").asText())) // 같은 의도는 상담마다 한 번 (8.2)
-                .ifPresent(it -> background.submit(() -> {
-                    try {
-                        docGuide.guide(sid, turnId, s.skill, it);
-                    } catch (RuntimeException e) {
-                        log.warn("{} 서류 카드 실패", sid, e);
-                    }
-                }));
+                .ifPresent(it -> module(sid, s.skillId, "doc-guide", () -> s.guides.add(docGuide.guide(sid, turnId, s.skill, it))));
     }
 
-    /** 4.8 상담 종료 기록. 상담일지는 이어지는 커밋에서 이 뒤에 비동기로 만든다. */
+    /** 기능 모듈은 뒤에서 돌고, 실패해도 통역은 계속된다. 실패는 감사 로그에 남긴다 (12.4). */
+    private void module(String sid, String skillId, String id, Runnable work) {
+        background.submit(() -> {
+            try {
+                work.run();
+            } catch (RuntimeException e) {
+                log.warn("{} {} 실패", sid, id, e);
+                db.sql("INSERT INTO audit_log (actor, action, session_id, skill_id, allowed, detail) VALUES ('agent', 'module.failed', ?, ?, false, ?::jsonb)")
+                        .params(sid, skillId, JSON.createObjectNode().put("module", id).put("error", e.getClass().getSimpleName()).toString()).update();
+            }
+        });
+    }
+
+    private static boolean feature(JsonNode skill, String id) {
+        for (JsonNode f : skill.path("features")) if (f.asText().equals(id)) return true;
+        return false;
+    }
+
+    /** 4.8 상담 종료 기록. 바로 돌아오고 상담일지는 뒤에서 만든다. */
+    // shortcut: 일지를 만드는 중에 서버가 꺼지면 그 일지는 안 만들어진다. 필요하면 시작할 때 journal 없는 끝난 상담을 찾아 다시 만든다.
     public void endSession(String sid, JsonNode req) {
         String reason = text(req, "reason");
         OffsetDateTime endedAt;
@@ -177,8 +193,9 @@ public class AgentService implements AgentPort {
         int n = db.sql("UPDATE session SET ended_at = ?, end_reason = ? WHERE session_id = ? AND ended_at IS NULL")
                 .params(endedAt, reason, sid).update();
         if (n == 0) throw new AgentException("SESSION_NOT_FOUND", "없거나 이미 끝난 상담이에요: " + sid, false);
-        live.remove(sid);
+        Live s = live.remove(sid);
         tools.forget(sid);
+        if (s != null && feature(s.skill, "journal")) module(sid, s.skillId, "journal", () -> journal.write(sid, s.skill, s.guides));
     }
 
     Live session(String sid) {

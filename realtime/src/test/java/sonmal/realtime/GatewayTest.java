@@ -193,6 +193,8 @@ class GatewayTest {
         assertEquals("session.ended", t.until("session.ended").get("type").asText());
         assertEquals(keys(example("session.ended").get("payload")), keys(ended.get("payload")));
         assertEquals(0, ended.at("/payload/turns").asInt());
+        assertEquals(sid, o.until("journal.ready").at("/payload/sessionId").asText()); // session.ended 다음에 온다
+        assertEquals("대화 없이 끝난 상담이에요.", db.sql("SELECT summary FROM journal WHERE session_id = ?").param(sid).query(String.class).single());
         assertEquals("done", db.sql("SELECT end_reason FROM session WHERE session_id = ?").param(sid).query(String.class).single());
 
         o.send("session.end", sid, "{\"reason\":\"done\"}");
@@ -257,6 +259,7 @@ class GatewayTest {
         o.send("session.end", sid, "{\"reason\":\"done\"}");
         o.until("session.ended");
         assertFalse(realtime.push(sid, "officer", "doc.cards", cards), "끝난 세션에는 doc.cards 안 보냄 (4.9)");
+        o.until("journal.ready"); // 에이전트가 만든 일지
         JsonNode journal = example("journal.ready").get("payload");
         assertTrue(realtime.push(sid, "officer", "journal.ready", journal));
         assertEquals("journal.ready", o.until("journal.ready").get("type").asText());
@@ -290,6 +293,13 @@ class GatewayTest {
         assertEquals("전화 [전화번호]", db.sql("SELECT text FROM turn WHERE session_id = ? AND turn_id = 'T-4'").param(sid).query(String.class).single());
         o.send("session.end", sid, "{\"reason\":\"done\"}");
         for (JsonNode n; !(n = o.next()).get("type").asText().equals("session.ended"); ) assertFalse(n.get("type").asText().equals("doc.cards"), "같은 의도는 한 번만");
+        JsonNode ready = o.until("journal.ready");
+        assertEquals(keys(example("journal.ready").get("payload")), keys(ready.get("payload")));
+        // 테스트에는 LLM 이 없어 기록으로 정리한 일지가 남는다
+        var row = db.sql("SELECT summary, intent->>'code' AS code, docs->1->>'name' AS doc FROM journal WHERE session_id = ?").param(sid).query().singleRow();
+        assertTrue(row.get("summary").toString().startsWith("장애수당 신청 상담이에요. 안내한 내용: 신분증, 통장 사본"), row.toString());
+        assertEquals("apply_disability_allowance", row.get("code"));
+        assertEquals("통장 사본", row.get("doc"));
         o.ws.close();
         t.ws.close();
     }

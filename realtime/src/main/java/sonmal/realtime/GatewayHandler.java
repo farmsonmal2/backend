@@ -190,16 +190,17 @@ public class GatewayHandler extends TextWebSocketHandler {
             return;
         }
         long endedAt = System.currentTimeMillis();
+        ended.values().removeIf(e -> endedAt - e.endedAt > ENDED_KEEP_MS);
+        ended.put(s.id, new Ended(c.counter, endedAt));
+        // 에이전트가 일지를 만들기 시작하기 전에 보내야 session.ended → journal.ready 순서가 지켜진다
+        both(c.counter, "session.ended", s.id, JSON.createObjectNode().put("sessionId", s.id).put("reason", reason)
+                .put("endedAt", endedAt).put("turns", s.turns.get()));
         try {
             agent.endSession(s.id, JSON.createObjectNode().put("reason", reason).put("endedAt", iso(endedAt)));
         } catch (RuntimeException e) {
             // 에이전트가 안 받아도 화면은 끝낸다. 일지 누락은 에이전트 쪽 복구 대상.
             log.warn("session end not delivered for {}: {}", s.id, e.toString());
         }
-        ended.values().removeIf(e -> endedAt - e.endedAt > ENDED_KEEP_MS);
-        ended.put(s.id, new Ended(c.counter, endedAt));
-        both(c.counter, "session.ended", s.id, JSON.createObjectNode().put("sessionId", s.id).put("reason", reason)
-                .put("endedAt", endedAt).put("turns", s.turns.get()));
     }
 
     /**

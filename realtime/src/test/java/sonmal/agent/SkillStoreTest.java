@@ -13,6 +13,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.jdbc.AutoConfigureTestDatabase;
 import org.springframework.boot.test.autoconfigure.jdbc.JdbcTest;
+import org.springframework.context.annotation.ComponentScan;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ContextConfiguration;
@@ -26,6 +27,7 @@ import sonmal.realtime.RealtimeApplication;
 @JdbcTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
 @Import({TestDb.class, DocIndex.class, SkillStore.class, AgentService.class, DocGuide.class, ToolGateway.class, WelfareTools.class})
+@ComponentScan("sonmal.agent.journal")
 @ContextConfiguration(classes = RealtimeApplication.class)
 class SkillStoreTest {
     @Autowired JdbcClient db;
