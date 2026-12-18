@@ -49,6 +49,14 @@ public class SkillStore implements InitializingBean {
     public void load() {
         loadFolders();
         loadCounters();
+        indexDocs();
+    }
+
+    /** 검색 조각이 없는 버전은 모두 만든다 (새 폴더 버전, 임베딩 방식을 바꿔 조각을 비운 뒤). */
+    private void indexDocs() {
+        db.sql("SELECT skill_id, version FROM skill_version v WHERE NOT EXISTS (SELECT 1 FROM doc_chunk d WHERE d.skill_id = v.skill_id AND d.version = v.version)")
+                .query((rs, n) -> new String[] {rs.getString(1), rs.getString(2)}).list()
+                .forEach(v -> docs.index(v[0], v[1], content(v[0], v[1]).orElseThrow().path("docs")));
     }
 
     /** 폴더마다 SKILL.md 의 version 을 등록. 형식이 틀린 Skill 만 건너뛴다. */
@@ -74,12 +82,10 @@ public class SkillStore implements InitializingBean {
                 .params(id, version).query(String.class).optional();
         if (stored.isPresent()) {
             if (!read(stored.get()).equals(c)) log.warn("Skill {} {} 폴더 내용이 DB와 달라요. 반영하려면 SKILL.md 의 version 을 올리세요.", id, version);
-            docs.index(id, version, read(stored.get()).get("docs"));
             return;
         }
         db.sql("INSERT INTO skill_version (skill_id, version, status, content, origin) VALUES (?, ?, 'draft', ?::jsonb, 'folder')")
                 .params(id, version, c.toString()).update();
-        docs.index(id, version, c.get("docs"));
         log.info("Skill {} {} 등록", id, version);
         // shortcut: 배포된 버전이 하나도 없는 Skill 은 폴더 버전을 Eval 없이 바로 배포한다 (첫 기동용). 이후 배포는 Eval 게이트를 거친다.
         if (deployedVersion(id).isEmpty()) {

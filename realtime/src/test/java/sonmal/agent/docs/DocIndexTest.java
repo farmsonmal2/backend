@@ -43,4 +43,23 @@ class DocIndexTest {
         assertTrue(hit.text().contains("통장 사본"));
         assertEquals(0, docs.search("hospital", "0.3.0", "구비서류", 5).stream().filter(h -> h.path().contains("disability")).count(), "다른 Skill 문서는 안 나옴");
     }
+
+    @Test
+    void sameHeadingIsToldApartByDocumentTitle() {
+        store.load();
+        for (String[] q : new String[][] {{"장애수당 구비서류", "docs/disability-allowance.md"}, {"장애인연금 구비서류", "docs/disability-pension.md"}}) {
+            // 가짜 임베딩은 단어 수만 세므로 어느 문서인지만 본다
+            assertEquals(q[1], docs.search("welfare-center", "1.1.0", q[0], 1).get(0).path(), q[0]);
+        }
+    }
+
+    @Test
+    void missingChunksAreRebuiltForEveryVersion() {
+        store.load();
+        store.addVersion("welfare-center", "1.1.1", "1.1.0", store.content("welfare-center", "1.1.0").orElseThrow().deepCopy(), "admin");
+        db.sql("DELETE FROM doc_chunk").update(); // V6 과 같은 상황
+        store.load();
+        for (String v : new String[] {"1.1.0", "1.1.1"})
+            assertEquals(6L, db.sql("SELECT count(*) FROM doc_chunk WHERE version = ?").param(v).query(Long.class).single(), v);
+    }
 }

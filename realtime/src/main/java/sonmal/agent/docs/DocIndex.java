@@ -23,9 +23,11 @@ public class DocIndex {
     public void index(String skillId, String version, JsonNode docs) {
         if (db.sql("SELECT 1 FROM doc_chunk WHERE skill_id = ? AND version = ? LIMIT 1").params(skillId, version).query(Integer.class).optional().isPresent()) return;
         docs.fields().forEachRemaining(d -> {
+            // 제목이 없으면 "구비서류" 조각끼리 구별이 안 돼 장애수당을 찾을 때 장애인연금이 먼저 나온다
+            String title = d.getValue().asText().lines().filter(l -> l.startsWith("# ")).findFirst().map(l -> l.substring(2).strip() + "\n").orElse("");
             for (String[] c : split(d.getValue().asText())) {
                 db.sql("INSERT INTO doc_chunk (skill_id, version, path, heading, body, embedding) VALUES (?, ?, ?, ?, ?, ?::vector)")
-                        .params(skillId, version, d.getKey(), c[0], c[1], vector(embedder.embed(c[0] + "\n" + c[1]))).update();
+                        .params(skillId, version, d.getKey(), c[0], c[1], vector(embedder.embed(title + c[0] + "\n" + c[1]))).update();
             }
         });
     }
