@@ -323,4 +323,35 @@ class GatewayTest {
         o.ws.close();
         t.ws.close();
     }
+
+    @Test
+    void summaryCardReachesTabletOnlyUntilNextSession() throws Exception {
+        db.sql("INSERT INTO skill (skill_id, name) VALUES ('summary-test', 'x') ON CONFLICT DO NOTHING").update();
+        db.sql("""
+                INSERT INTO skill_version (skill_id, version, status, content, origin)
+                SELECT 'summary-test', '1.0.0', 'deployed', content || '{"skillId":"summary-test","features":["confirm","doc-guide","journal","summary-card"]}', 'admin'
+                FROM skill_version WHERE skill_id = 'welfare-center' AND version = '1.0.0' ON CONFLICT DO NOTHING""").update();
+        db.sql("UPDATE skill SET deployed_version = '1.0.0' WHERE skill_id = 'summary-test'").update();
+        db.sql("UPDATE counter SET skill_id = 'summary-test' WHERE counter_id = 'CC-103'").update();
+        var o = officer("CC-103");
+        var t = tablet("CC-103");
+        assertEquals("summary-card", t.until("hello").at("/payload/skill/features/3").asText());
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+        turn(sid, 1, "\"장애수당\",\"신청\"");
+        o.until("doc.cards");
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        t.until("session.ended");
+        JsonNode card = t.until("module.summary-card.show");
+        assertEquals(keys(example("module.summary-card.show").get("payload")), keys(card.get("payload")));
+        assertEquals("장애수당 신청", card.at("/payload/topics/0").asText());
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String nextSid = o.until("session.started").get("sessionId").asText();
+        assertFalse(realtime.push(sid, "tablet", "module.summary-card.show", card.get("payload")), "다음 민원인에게 앞 상담의 요약이 보이면 안 된다");
+        o.send("session.end", nextSid, "{\"reason\":\"done\"}");
+        o.until("session.ended");
+        o.ws.close();
+        t.ws.close();
+        db.sql("UPDATE counter SET skill_id = 'welfare-center' WHERE counter_id = 'CC-103'").update();
+    }
 }

@@ -183,6 +183,12 @@ public class SkillStore implements InitializingBean {
         return deployedVersion(skillId).flatMap(v -> content(skillId, v));
     }
 
+    /** 단어 영상·그림 주소 (7.5). mediaSkill 은 다른 Skill 에서 빌려 온 단어의 원래 폴더 (대화로 만든 Skill). */
+    public static String media(String kind, JsonNode skill, JsonNode word) {
+        String folder = word.path("mediaSkill").asText(skill.get("skillId").asText());
+        return "/media/" + kind + "/" + folder + "/" + word.get(kind.equals("clips") ? "clipFile" : "thumbFile").asText();
+    }
+
     public Optional<JsonNode> counter(String counterId) {
         return db.sql("SELECT counter_id, name, skill_id, active FROM counter WHERE counter_id = ?").param(counterId)
                 .query((rs, n) -> (JsonNode) JSON.createObjectNode().put("counterId", rs.getString(1)).put("name", rs.getString(2))

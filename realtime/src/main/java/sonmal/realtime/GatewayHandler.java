@@ -204,7 +204,8 @@ public class GatewayHandler extends TextWebSocketHandler {
     }
 
     /**
-     * 4.9 에이전트가 만든 이벤트를 단말에 그대로 전달. 끝난 세션은 30분 동안 journal.ready 만.
+     * 4.9 에이전트가 만든 이벤트를 단말에 그대로 전달. 끝난 세션은 30분 동안 journal.ready 와 오늘의 요약만.
+     * 오늘의 요약은 같은 창구에서 다음 상담이 시작됐으면 보내지 않는다 (다음 민원인에게 보이면 안 된다).
      * @return 받을 단말이 하나라도 연결돼 있었는지
      */
     boolean push(String sessionId, String target, String type, ObjectNode payload) {
@@ -214,7 +215,8 @@ public class GatewayHandler extends TextWebSocketHandler {
         String counter = sessions.entrySet().stream().filter(e -> e.getValue().id.equals(sessionId)).map(Map.Entry::getKey).findFirst().orElse(null);
         if (counter == null) {
             Ended e = ended.get(sessionId);
-            if (e == null || !type.equals("journal.ready") || System.currentTimeMillis() - e.endedAt > ENDED_KEEP_MS) return false;
+            if (e == null || System.currentTimeMillis() - e.endedAt > ENDED_KEEP_MS) return false;
+            if (!type.equals("journal.ready") && !(type.equals("module.summary-card.show") && !sessions.containsKey(e.counter))) return false;
             counter = e.counter;
         }
         boolean delivered = false;

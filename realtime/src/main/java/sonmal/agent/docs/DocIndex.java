@@ -46,7 +46,7 @@ public class DocIndex {
     }
 
     /** "## 제목" 마다 [제목, 본문]. "# 문서 제목"과 HTML 주석 줄은 뺀다. */
-    static List<String[]> split(String md) {
+    public static List<String[]> split(String md) {
         List<String[]> out = new ArrayList<>();
         String heading = null;
         StringBuilder body = new StringBuilder();

@@ -16,12 +16,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import sonmal.agent.guide.DocGuide;
 import sonmal.agent.guide.IntentMatcher;
 import sonmal.agent.journal.JournalWriter;
 import sonmal.agent.skill.SkillStore;
+import sonmal.agent.summary.SummaryCard;
 import sonmal.agent.tools.ToolGateway;
 import sonmal.agent.verify.Verifier;
 
@@ -44,9 +46,11 @@ public class AgentService implements AgentPort {
     private final DocGuide docGuide;
     private final ToolGateway tools;
     private final JournalWriter journal;
+    private final ObjectProvider<RealtimePort> realtime; // 게이트웨이 → 에이전트 → 게이트웨이 순환을 끊는다
     private final ExecutorService background = Executors.newVirtualThreadPerTaskExecutor();
 
-    AgentService(SkillStore skills, JdbcClient db, DocGuide docGuide, ToolGateway tools, JournalWriter journal) {
+    AgentService(SkillStore skills, JdbcClient db, DocGuide docGuide, ToolGateway tools, JournalWriter journal, ObjectProvider<RealtimePort> realtime) {
+        this.realtime = realtime;
         this.journal = journal;
         this.docGuide = docGuide;
         this.tools = tools;
@@ -69,8 +73,8 @@ public class AgentService implements AgentPort {
             ObjectNode o = vocab.addObject().put("gloss", v.get("gloss").asText()).put("label", v.get("label").asText());
             if (v.has("highRiskType")) o.put("highRiskType", v.get("highRiskType").asText());
             if (v.has("modelIndex")) o.put("modelIndex", v.get("modelIndex").asInt());
-            o.put("clipUrl", "/media/clips/" + skillId + "/" + v.get("clipFile").asText())
-                    .put("thumbUrl", "/media/thumbs/" + skillId + "/" + v.get("thumbFile").asText())
+            o.put("clipUrl", SkillStore.media("clips", c, v))
+                    .put("thumbUrl", SkillStore.media("thumbs", c, v))
                     .put("durationMs", v.get("durationMs").asInt());
             o.set("confusable", v.get("confusable"));
         }
@@ -78,10 +82,16 @@ public class AgentService implements AgentPort {
         return out;
     }
 
-    /** hello·session.started 의 skill {skillId, name, version} (배포된 버전). */
+    /** hello·session.started 의 skill {skillId, name, version, features} (배포된 버전). */
     public ObjectNode skillInfo(String skillId) {
         ObjectNode c = skills.deployed(skillId).orElseThrow(() -> bad("배포된 Skill 이 없어요: " + skillId));
-        return JSON.createObjectNode().put("skillId", skillId).put("name", c.get("name").asText()).put("version", c.get("version").asText());
+        return info(c);
+    }
+
+    private static ObjectNode info(JsonNode c) {
+        ObjectNode o = JSON.createObjectNode().put("skillId", c.get("skillId").asText()).put("name", c.get("name").asText()).put("version", c.get("version").asText());
+        o.set("features", c.path("features")); // 화면은 이 목록에 있는 모듈만 불러온다 (12.4)
+        return o;
     }
 
     /** 4.4 세션 등록. 같은 sessionId 로 다시 오면 같은 답 (실시간 재시도 대비). */
@@ -107,7 +117,7 @@ public class AgentService implements AgentPort {
             live.put(sid, s);
         }
         ObjectNode out = JSON.createObjectNode().put("sessionId", sid);
-        out.putObject("skill").put("skillId", s.skillId).put("name", s.skill.get("name").asText()).put("version", s.version);
+        out.set("skill", info(s.skill));
         return out;
     }
 
@@ -196,6 +206,9 @@ public class AgentService implements AgentPort {
         Live s = live.remove(sid);
         tools.forget(sid);
         if (s != null && feature(s.skill, "journal")) module(sid, s.skillId, "journal", () -> journal.write(sid, s.skill, s.guides));
+        if (s != null && feature(s.skill, "summary-card"))
+            module(sid, s.skillId, "summary-card", () -> SummaryCard.build(s.skill, s.guides)
+                    .ifPresent(p -> realtime.getObject().push(sid, "tablet", "module.summary-card.show", p)));
     }
 
     Live session(String sid) {

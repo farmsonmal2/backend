@@ -10,7 +10,12 @@
     "skill": {
       "skillId": "welfare-center",
       "name": "주민센터 복지 상담",
-      "version": "1.0.0"
+      "version": "1.0.0",
+      "features": [
+        "confirm",
+        "doc-guide",
+        "journal"
+      ]
     },
     "startedAt": 1765950040200
   }

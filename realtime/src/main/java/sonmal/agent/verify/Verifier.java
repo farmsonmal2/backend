@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import sonmal.agent.skill.SkillStore;
 
 /**
  * 되묻기 판단 (명세서 4.5, 2.7, 12.5). DB·네트워크 없이 메모리만 쓴다 (150ms 제한).
@@ -31,7 +32,8 @@ public final class Verifier {
     private final Map<String, Long> amountUnits = new HashMap<>();
     private final Set<String> dateUnits = Set.of("년", "월", "일");
     private final double tauMin, tauLow;
-    private final String mode, skillId;
+    private final String mode;
+    private final JsonNode skill;
     private final int year;
 
     /** @param skill Skill 버전 content ({@code SkillFolder.read} 결과) */
@@ -46,7 +48,7 @@ public final class Verifier {
         tauMin = skill.at("/thresholds/tauMin").asDouble();
         tauLow = skill.at("/thresholds/tauLow").asDouble();
         mode = skill.at("/policy/confirm/mode").asText("standard");
-        skillId = skill.get("skillId").asText();
+        this.skill = skill;
         year = sessionYear;
     }
 
@@ -163,8 +165,8 @@ public final class Verifier {
         ObjectNode c = JSON.createObjectNode().put("gloss", gloss);
         if (v != null) {
             c.put("label", v.get("label").asText())
-                    .put("clipUrl", "/media/clips/" + skillId + "/" + v.get("clipFile").asText())
-                    .put("thumbUrl", "/media/thumbs/" + skillId + "/" + v.get("thumbFile").asText());
+                    .put("clipUrl", SkillStore.media("clips", skill, v))
+                    .put("thumbUrl", SkillStore.media("thumbs", skill, v));
         } else {
             // shortcut: 값 단어(#30 만원)는 숫자 클립이 아직 없어 글자만 보여 준다. 숫자 클립(7.4 kind number)이 생기면 채운다.
             c.put("label", gloss.replace("#", "").replace(" ", "")).put("clipUrl", "").put("thumbUrl", "");

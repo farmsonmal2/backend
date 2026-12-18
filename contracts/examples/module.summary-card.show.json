@@ -1,0 +1,28 @@
+{
+  "type": "module.summary-card.show",
+  "v": 1,
+  "seq": 233,
+  "ts": 1765950629000,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "text": "오늘 상담: 장애인연금 신청. 필요한 서류: 신분증. 다음에 할 일: 주소지 읍·면·동 주민센터에 방문해 신청한다.",
+    "clips": [
+      {
+        "gloss": "장애인연금",
+        "kind": "word",
+        "label": "장애인연금",
+        "clipUrl": "/media/clips/welfare-center/disability-pension.mp4",
+        "durationMs": 1500
+      }
+    ],
+    "topics": [
+      "장애인연금 신청"
+    ],
+    "docs": [
+      "신분증"
+    ],
+    "next": [
+      "주소지 읍·면·동 주민센터에 방문해 신청한다."
+    ]
+  }
+}
