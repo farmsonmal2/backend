@@ -53,7 +53,7 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-404", "HP-001"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
         r.add("sonmal.llm-url", () -> "http://localhost:" + llm.port());
@@ -77,7 +77,7 @@ class GatewayTest {
     /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
     @BeforeEach
     void counters() {
-        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109"})
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-110", "CC-111", "CC-112"})
             db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
     }
 
@@ -412,7 +412,7 @@ class GatewayTest {
 
     @Test
     void kpFramesDriveRecogState() throws Exception {
-        useModelV0Vocab();
+        verifyAnswers("{\"decision\":\"pass\",\"rule\":4}"); // 되묻기가 열리면 idle 로 안 돌아온다
         var o = officer("CC-104");
         var t = tablet("CC-104");
         t.until("hello");
@@ -552,16 +552,118 @@ class GatewayTest {
         end(o, t, (String) r[2]);
     }
 
+    static final String CONFIRM_ITEMS = """
+            [{"itemId":"w0","i":0,"reason":"high_risk","highRiskType":"benefit","candidates":[
+            {"candId":"c1","gloss":"장애인연금","label":"장애인연금","clipUrl":"/a.mp4","thumbUrl":"/a.jpg","score":0.612},
+            {"candId":"c2","gloss":"장애수당","label":"장애수당","clipUrl":"/b.mp4","thumbUrl":"/b.jpg","score":0.301}]}]""";
+
+    void confirmAnswers(String confirmId, int timeoutMs) throws IOException {
+        verifyAnswers("{\"decision\":\"confirm\",\"rule\":2,\"confirmId\":\"%s\",\"timeoutMs\":%d,\"items\":%s}".formatted(confirmId, timeoutMs, CONFIRM_ITEMS));
+        doReturn(JSON.readTree("{\"needsReview\":false}")).when(agent).confirmationResult(any(), any());
+    }
+
     @Test
-    void confirmIsWithheldUntilConfirmFlowExists() throws Exception {
-        verifyAnswers("{\"decision\":\"confirm\",\"rule\":2,\"confirmId\":\"CF-TEST-001\",\"timeoutMs\":15000,\"items\":[]}");
+    void confirmPickDeliversChosenWordAndReportsResult() throws Exception {
+        confirmAnswers("CF-TEST-001", 15000);
         var r = signOneWordSentence("CC-108");
-        Client o = (Client) r[0];
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+
+        JsonNode verifying = o.until("caption.show");
+        assertEquals("verifying", verifying.at("/payload/status").asText());
+        assertEquals("CF-TEST-001", verifying.at("/payload/confirmId").asText());
+        JsonNode waiting = o.until("confirm.status");
+        assertEquals(keys(example("confirm.status.waiting").get("payload")), keys(waiting.get("payload")));
+        assertEquals("waiting", waiting.at("/payload/state").asText());
+
+        JsonNode req = t.until("confirm.request");
+        assertEquals(keys(example("confirm.request").get("payload")), keys(req.get("payload")));
+        assertEquals(verifying.at("/payload/captionId"), req.at("/payload/captionId"));
+        assertEquals("장애수당", req.at("/payload/items/0/candidates/1/gloss").asText());
+        assertTrue(req.at("/payload/timeoutMs").asLong() <= 15000);
+
+        t.send("confirm.pick", sid, "{\"confirmId\":\"CF-TEST-001\",\"picks\":[{\"itemId\":\"w0\",\"candId\":\"c9\"}],\"noneMatched\":false}");
+        assertEquals("BAD_PICK", t.until("error").at("/payload/code").asText()); // 창은 그대로
+        t.send("confirm.pick", sid, "{\"confirmId\":\"CF-TEST-001\",\"picks\":[{\"itemId\":\"w0\",\"candId\":\"c2\"}],\"noneMatched\":false}");
+
+        JsonNode closed = t.until("confirm.closed");
+        assertEquals(keys(example("confirm.closed").get("payload")), keys(closed.get("payload")));
+        assertEquals("confirmed", closed.at("/payload/outcome").asText());
+        JsonNode st = o.until("confirm.status");
+        assertEquals(keys(example("confirm.status.closed").get("payload")), keys(st.get("payload")));
+        assertEquals("confirmed", st.at("/payload/outcome").asText());
+
         JsonNode cap = o.until("caption.show");
+        assertEquals("delivered", cap.at("/payload/status").asText());
+        assertEquals("장애수당", cap.at("/payload/glosses/0").asText()); // 고른 후보로 문장을 다시 만든다
+        assertEquals("장애수당요.", cap.at("/payload/text").asText());
+        assertEquals("CF-TEST-001", cap.at("/payload/confirmId").asText());
+        assertEquals("장애수당", cap.at("/payload/confirmed/0/gloss").asText());
+        assertEquals("benefit", cap.at("/payload/confirmed/0/highRiskType").asText());
+        assertEquals(cap.get("payload"), t.until("caption.show").get("payload"));
+
+        var body = ArgumentCaptor.forClass(JsonNode.class);
+        Mockito.verify(agent).confirmationResult(Mockito.eq("CF-TEST-001"), body.capture());
+        assertEquals("confirmed", body.getValue().get("outcome").asText());
+        assertEquals("장애수당", body.getValue().at("/picks/0/gloss").asText());
+        assertEquals("장애수당요.", body.getValue().get("finalText").asText());
+        assertTrue(body.getValue().get("respondedMs").asLong() >= 0);
+        end(o, t, sid);
+        var turns = ArgumentCaptor.forClass(JsonNode.class);
+        Mockito.verify(agent, atLeastOnce()).turn(turns.capture());
+        assertTrue(turns.getAllValues().stream().anyMatch(b -> b.path("sessionId").asText().equals(sid) && b.path("status").asText().equals("delivered")));
+    }
+
+    @Test
+    void confirmTimeoutWithholdsAndLatePickExpires() throws Exception {
+        confirmAnswers("CF-TEST-002", 300);
+        var r = signOneWordSentence("CC-110");
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+        t.until("confirm.request");
+        assertEquals("timeout", t.until("confirm.closed").at("/payload/outcome").asText());
+        JsonNode cap;
+        while ((cap = o.until("caption.show")).at("/payload/status").asText().equals("verifying")) {}
         assertEquals("withheld", cap.at("/payload/status").asText());
+        assertEquals("CF-TEST-002", cap.at("/payload/confirmId").asText());
         assertFalse(cap.get("payload").has("text"));
-        assertFalse(cap.at("/payload/speak").asBoolean());
-        end(o, (Client) r[1], (String) r[2]);
+        t.send("confirm.pick", sid, "{\"confirmId\":\"CF-TEST-002\",\"picks\":[{\"itemId\":\"w0\",\"candId\":\"c1\"}],\"noneMatched\":false}");
+        assertEquals("CONFIRM_EXPIRED", t.until("error").at("/payload/code").asText());
+        var body = ArgumentCaptor.forClass(JsonNode.class);
+        Mockito.verify(agent).confirmationResult(Mockito.eq("CF-TEST-002"), body.capture());
+        assertEquals("timeout", body.getValue().get("outcome").asText());
+        end(o, t, sid);
+    }
+
+    @Test
+    void noneMatchedWithholdsAndAsksAgain() throws Exception {
+        confirmAnswers("CF-TEST-003", 15000);
+        var r = signOneWordSentence("CC-111");
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+        t.until("confirm.request");
+        t.send("confirm.pick", sid, "{\"confirmId\":\"CF-TEST-003\",\"picks\":[],\"noneMatched\":true}");
+        assertEquals("none_matched", t.until("confirm.closed").at("/payload/outcome").asText());
+        JsonNode cap;
+        while ((cap = o.until("caption.show")).at("/payload/status").asText().equals("verifying")) {}
+        assertEquals("withheld", cap.at("/payload/status").asText());
+        assertEquals("NONE_MATCHED", o.until("retry.request").at("/payload/reason").asText());
+        end(o, t, sid);
+    }
+
+    @Test
+    void reconnectedTabletGetsOpenConfirmAgain() throws Exception {
+        confirmAnswers("CF-TEST-004", 15000);
+        var r = signOneWordSentence("CC-112");
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+        t.until("confirm.request");
+        var t2 = tablet("CC-112");
+        t2.until("hello");
+        JsonNode again = t2.until("confirm.request");
+        assertEquals("CF-TEST-004", again.at("/payload/confirmId").asText());
+        assertTrue(again.at("/payload/timeoutMs").asLong() < 15000);
+        end(o, t2, sid); // 상담 종료가 열린 되묻기를 마감으로 닫는다
     }
 
     @Test
@@ -575,8 +677,19 @@ class GatewayTest {
         Client o = (Client) r[0];
         JsonNode err = o.until("error");
         assertEquals("AGENT_UNAVAILABLE", err.at("/payload/code").asText());
-        // v0 어휘 top3 에는 항상 고위험 단어(장애인연금·장애수당)가 있어 기본 규칙은 되묻기 → 지금은 withheld
-        assertEquals("withheld", o.until("caption.show").at("/payload/status").asText());
-        end(o, (Client) r[1], (String) r[2]);
+        // v0 어휘 top3 에는 항상 고위험 단어(장애인연금·장애수당)가 있어 기본 규칙은 CF-LOCAL 되묻기
+        Client t = (Client) r[1];
+        JsonNode req = t.until("confirm.request");
+        String id = req.at("/payload/confirmId").asText();
+        assertTrue(id.startsWith("CF-LOCAL-"), id);
+        String gloss = req.at("/payload/items/0/candidates/0/gloss").asText();
+        t.send("confirm.pick", (String) r[2], "{\"confirmId\":\"%s\",\"picks\":[{\"itemId\":\"%s\",\"candId\":\"c1\"}],\"noneMatched\":false}"
+                .formatted(id, req.at("/payload/items/0/itemId").asText()));
+        JsonNode cap;
+        while ((cap = o.until("caption.show")).at("/payload/status").asText().equals("verifying")) {}
+        assertEquals("delivered", cap.at("/payload/status").asText());
+        assertTrue(cap.get("payload").get("glosses").toString().contains(gloss));
+        Mockito.verify(agent, Mockito.never()).confirmationResult(Mockito.eq(id), any()); // CF-LOCAL 은 에이전트에 보내지 않는다 (4.6)
+        end(o, t, (String) r[2]);
     }
 }

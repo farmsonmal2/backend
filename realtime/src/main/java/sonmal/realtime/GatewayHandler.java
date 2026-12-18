@@ -44,7 +44,8 @@ import sonmal.agent.Masking;
 
 /**
  * /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end,
- * kp.frame → recog.state/recog.partial → 문장 끝 caption.show/retry.request (명세서 2~3장, 7.1~7.2). 되묻기 이벤트는 아직 없다.
+ * kp.frame → recog.state/recog.partial → 문장 끝 caption.show/retry.request,
+ * 되묻기 confirm.request/pick/closed/status (명세서 2~3장, 4.6, 7.1~7.2, 7.9).
  */
 @Component
 public class GatewayHandler extends TextWebSocketHandler {
@@ -75,12 +76,26 @@ public class GatewayHandler extends TextWebSocketHandler {
         volatile boolean signing, handsInFrame, ended;
         volatile String previous; // 마지막으로 전달한 문장 (LLM 말투 맞추기용)
         volatile boolean agentWarned; // 에이전트 무응답 error 는 세션마다 한 번
+        final ArrayDeque<Sentence> queue = new ArrayDeque<>(); // 문장 스레드를 기다리는 문장 (7.9). 잠금은 queue 자체
+        volatile Confirm confirm; // 열려 있는 되묻기. 한 번에 하나 (문장 스레드가 하나라서)
+        final AtomicInteger localConfirmSeq = new AtomicInteger(); // CF-LOCAL-순번
+        final Set<String> localConfirmed = ConcurrentHashMap.newKeySet(); // CF-LOCAL 로 확인한 고위험 gloss (4.6: 이 세션 동안만)
 
         Session(String id, long startedAt) {
             this.id = id;
             this.startedAt = startedAt;
         }
     }
+
+    /** 열린 되묻기 (3.5, 4.6). 고르기·마감·상담 종료 중 먼저 온 것이 result 를 채운다. */
+    private record Confirm(String id, String captionId, JsonNode items, String draftText, long openedAt, long expiresAt,
+            CompletableFuture<Pick> result) {}
+
+    /** picks 는 {itemId, candId, gloss} (4.6 요청 모양). */
+    private record Pick(String outcome, JsonNode picks, long at) {}
+
+    private static final int CONFIRM_TIMEOUT_MS = 15000; // 3.2 hello.config 와 같은 값
+    private static final int MAX_QUEUE = 3; // 7.9 대기열
 
     private static final long ENDED_KEEP_MS = 30 * 60_000; // 4.9 끝난 세션 창구 정보를 30분 둔다
 
@@ -169,10 +184,13 @@ public class GatewayHandler extends TextWebSocketHandler {
         Session active = sessions.get(counter);
         if (active != null) hello.put("activeSessionId", active.id);
         peer(hello.putObject("peer"), counter);
-        hello.putObject("config").put("kpFpsActive", 30).put("kpFpsIdle", 2).put("confirmTimeoutMs", 15000)
+        hello.putObject("config").put("kpFpsActive", 30).put("kpFpsIdle", 2).put("confirmTimeoutMs", CONFIRM_TIMEOUT_MS)
                 .put("pingIntervalMs", 10000).put("serverTs", System.currentTimeMillis());
         send(conn, "hello", null, hello);
         broadcastPeer(counter);
+        // 3.2 재연결 복구: 열려 있는 되묻기를 남은 시간으로 다시 보낸다
+        Confirm open = active == null ? null : active.confirm;
+        if (open != null && !open.result().isDone()) sendConfirm(conn, active.id, open);
     }
 
     @Override
@@ -197,6 +215,7 @@ public class GatewayHandler extends TextWebSocketHandler {
             case "session.start" -> startSession(c, msg, refSeq);
             case "session.end" -> endSession(c, msg, refSeq);
             case "kp.frame" -> kpFrame(c, msg, refSeq);
+            case "confirm.pick" -> confirmPick(c, msg, refSeq);
             default -> error(c, "BAD_EVENT_TYPE", "아직 지원하지 않는 이벤트예요.", false, refSeq);
         }
     }
@@ -265,14 +284,28 @@ public class GatewayHandler extends TextWebSocketHandler {
             s.captionId = s.turnId = null;
             log.info("sentence {} in {}: {}", sentence.captionId(), s.id, Masking.maskGlosses(sentence.glosses()));
             String skillId = c.skill.get("skillId").asText();
+            // 7.9: 대기는 최대 3문장, 넘치면 가장 오래된 것부터 withheld. 작업 하나가 대기열에서 하나를 꺼내므로 버린 문장 몫의 작업은 다음 문장을 맡는다
+            Sentence dropped;
+            synchronized (s.queue) {
+                s.queue.add(sentence);
+                dropped = s.queue.size() > MAX_QUEUE ? s.queue.poll() : null;
+            }
+            if (dropped != null) {
+                // shortcut: 검수 기록은 로그에만. 에이전트에 버린 문장을 받는 API 가 생기면 그쪽으로 보낸다
+                log.warn("queue full in {}: {} withheld {}", s.id, dropped.captionId(), Masking.maskGlosses(dropped.glosses()));
+                caption(c.counter, s, dropped, "withheld", null);
+            }
             s.pending.incrementAndGet();
-            // shortcut: 7.9 의 "대기열 최대 3문장, 넘치면 오래된 것부터 withheld" 는 아직 없다. 되묻기 대기열을 만들 때 같이 넣는다.
             Runnable job = () -> {
+                Sentence next;
+                synchronized (s.queue) {
+                    next = s.queue.poll();
+                }
                 try {
-                    finishSentence(c.counter, skillId, s, sentence);
+                    if (next != null) finishSentence(c.counter, skillId, s, next);
                 } catch (RuntimeException e) {
-                    log.error("sentence {} failed in {}", sentence.captionId(), s.id, e);
-                    caption(c.counter, s, sentence, "withheld", null); // 회색 미리 보기만 남지 않게 닫는다
+                    log.error("sentence {} failed in {}", next.captionId(), s.id, e);
+                    caption(c.counter, s, next, "withheld", null); // 회색 미리 보기만 남지 않게 닫는다
                 } finally {
                     s.pending.decrementAndGet();
                     refreshState(c.counter, s);
@@ -282,7 +315,11 @@ public class GatewayHandler extends TextWebSocketHandler {
                 s.worker.execute(job);
             } catch (java.util.concurrent.RejectedExecutionException e) { // 상담 종료와 엇갈림
                 s.pending.decrementAndGet();
-                caption(c.counter, s, sentence, "withheld", null);
+                boolean mine;
+                synchronized (s.queue) {
+                    mine = s.queue.remove(sentence);
+                }
+                if (mine) caption(c.counter, s, sentence, "withheld", null);
             }
         }
         s.signing = s.seg.active();
@@ -299,7 +336,8 @@ public class GatewayHandler extends TextWebSocketHandler {
             caption(counter, s, sentence, "withheld", null);
             return;
         }
-        Set<String> risk = highRisk(skillId);
+        Map<String, JsonNode> vocab = vocab(skillId);
+        Set<String> risk = highRisk(vocab);
         LlmClient.Draft draft = translate(sentence.glosses(), risk, s.previous);
 
         var req = JSON.createObjectNode().put("sessionId", s.id).put("captionId", sentence.captionId()).put("draftText", draft.text());
@@ -329,23 +367,16 @@ public class GatewayHandler extends TextWebSocketHandler {
                 if (o != null) error(o, "AGENT_UNAVAILABLE", "에이전트가 응답하지 않아 기본 규칙으로 확인해요.", true, null);
             }
             v = null;
-            decision = sentence.words().stream().anyMatch(g -> g.top3().stream().anyMatch(cand -> risk.contains(cand.gloss())))
-                    ? "confirm" : "pass";
+            decision = localItems(sentence, vocab, s.localConfirmed).isEmpty() ? "pass" : "confirm";
         }
         switch (decision) {
-            case "pass" -> {
-                String status = draft.fallback() ? "fallback" : "delivered";
-                caption(counter, s, sentence, status, draft.text());
-                if (!draft.fallback()) s.previous = draft.text();
-                turn(s, sentence, status, draft.text());
-            }
+            case "pass" -> deliver(counter, s, sentence, draft, null, null);
             case "retry" -> {
                 var p = JSON.createObjectNode().put("captionId", sentence.captionId()).put("reason", "RECOGNITION_LOW")
                         .put("message", v != null && v.hasNonNull("retryMessage") ? v.get("retryMessage").asText() : "수어를 알아보지 못했어요. 다시 한 번 해 주세요.");
                 both(counter, "retry.request", s.id, p);
             }
-            // shortcut: 되묻기(confirm.request/pick/closed, 4.6)를 붙이기 전이라 확인 없이 내보내지 않고 withheld 로 끝낸다. 되묻기 단계에서 바꾼다.
-            case "confirm" -> caption(counter, s, sentence, "withheld", null);
+            case "confirm" -> confirm(counter, s, sentence, draft, v, vocab);
             default -> {
                 log.error("verify returned unknown decision {} for {}", decision, sentence.captionId());
                 caption(counter, s, sentence, "withheld", null);
@@ -354,14 +385,205 @@ public class GatewayHandler extends TextWebSocketHandler {
     }
 
 
-    /** Skill 의 고위험 gloss. 어휘를 못 받으면 빈 집합 (고위험 단어 보존 검사 없이 문장을 만든다). */
-    private Set<String> highRisk(String skillId) {
-        Set<String> out = new HashSet<>();
+    /** pass 또는 확인된 문장을 내보낸다: caption.show (delivered·fallback) + /internal/turns. */
+    private void deliver(String counter, Session s, Sentence sentence, LlmClient.Draft draft, String confirmId, JsonNode confirmed) {
+        String status = draft.fallback() ? "fallback" : "delivered";
+        caption(counter, s, sentence, status, draft.text(), confirmId, confirmed);
+        if (!draft.fallback()) s.previous = draft.text();
+        turn(s, sentence, status, draft.text());
+    }
+
+    /**
+     * 되묻기 (명세서 3.4~3.6, 4.6, 10장 11~16). 문장 스레드에서 농인이 고르거나 마감될 때까지 기다린다.
+     * 그동안 끝난 다음 문장은 대기열에서 기다리고, 닫힌 뒤 바뀐 "이미 확인함"으로 verify 한다 (7.9).
+     * v 가 null 이면 에이전트 무응답: CF-LOCAL 되묻기로, 결과를 에이전트에 보내지 않는다.
+     */
+    private void confirm(String counter, Session s, Sentence sentence, LlmClient.Draft draft, JsonNode v, Map<String, JsonNode> vocab) {
+        boolean local = v == null;
+        String id = local ? "CF-LOCAL-" + s.localConfirmSeq.incrementAndGet() : v.path("confirmId").asText();
+        JsonNode items = local ? localItems(sentence, vocab, s.localConfirmed) : v.path("items");
+        if (id.isEmpty() || !items.isArray() || items.isEmpty()) {
+            log.error("confirm without confirmId or items for {}", sentence.captionId());
+            caption(counter, s, sentence, "withheld", null);
+            return;
+        }
+        int timeoutMs = local ? CONFIRM_TIMEOUT_MS : v.path("timeoutMs").asInt(CONFIRM_TIMEOUT_MS);
+        long now = System.currentTimeMillis();
+        var cf = new Confirm(id, sentence.captionId(), items, draft.text(), now, now + timeoutMs, new CompletableFuture<>());
+        s.confirm = cf;
+        caption(counter, s, sentence, "verifying", null, id, null);
+        for (String role : new String[] {"tablet", "officer"}) {
+            Conn c = conns.get(role + ":" + counter);
+            if (c != null) sendConfirm(c, s.id, cf);
+        }
+        // 마감은 서버가 잰다 (3.5). 태블릿이 끊겨 있어도 시간은 간다
+        Pick pick = cf.result().completeOnTimeout(new Pick("timeout", JSON.createArrayNode(), -1), timeoutMs, TimeUnit.MILLISECONDS).join();
+        s.confirm = null;
+
+        Conn t = conns.get("tablet:" + counter), o = conns.get("officer:" + counter);
+        if (t != null) send(t, "confirm.closed", s.id, JSON.createObjectNode().put("confirmId", id).put("outcome", pick.outcome()));
+        if (o != null) send(o, "confirm.status", s.id, JSON.createObjectNode().put("confirmId", id).put("captionId", cf.captionId())
+                .put("state", "closed").put("itemCount", items.size()).put("outcome", pick.outcome()));
+
+        boolean ok = pick.outcome().equals("confirmed");
+        Sentence chosen = ok ? withPicks(sentence, items, pick.picks()) : sentence;
+        LlmClient.Draft finalDraft = !ok || chosen.glosses().equals(sentence.glosses()) ? draft : translate(chosen.glosses(), highRisk(vocab), s.previous);
+        if (local) {
+            log.info("local confirm {} in {}: {} {}", id, s.id, pick.outcome(), pick.picks());
+            if (ok) pick.picks().forEach(p -> { if (vocab.containsKey(p.get("gloss").asText()) && vocab.get(p.get("gloss").asText()).hasNonNull("highRiskType")) s.localConfirmed.add(p.get("gloss").asText()); });
+        } else {
+            var body = JSON.createObjectNode().put("sessionId", s.id).put("captionId", cf.captionId()).put("outcome", pick.outcome());
+            body.set("picks", pick.picks());
+            if (ok) body.put("respondedMs", pick.at() - cf.openedAt()).put("finalText", Masking.mask(finalDraft.text()));
+            try {
+                agent.confirmationResult(id, body);
+            } catch (RuntimeException e) {
+                log.warn("confirmation result {} not delivered: {}", id, e.toString());
+            }
+        }
+        switch (pick.outcome()) {
+            case "confirmed" -> {
+                var confirmed = JSON.createArrayNode();
+                for (JsonNode p : pick.picks()) {
+                    var c = confirmed.addObject().put("gloss", p.get("gloss").asText());
+                    JsonNode item = item(items, p.get("itemId").asText());
+                    if (item.hasNonNull("highRiskType")) c.put("highRiskType", item.get("highRiskType").asText());
+                }
+                deliver(counter, s, chosen, finalDraft, id, confirmed);
+            }
+            case "none_matched" -> {
+                caption(counter, s, sentence, "withheld", null, id, null);
+                both(counter, "retry.request", s.id, JSON.createObjectNode().put("captionId", sentence.captionId())
+                        .put("reason", "NONE_MATCHED").put("message", "맞는 단어가 없었어요. 다시 한 번 해 주세요."));
+            }
+            default -> caption(counter, s, sentence, "withheld", null, id, null); // timeout: /internal/turns 는 보내지 않는다
+        }
+    }
+
+    /** 태블릿에는 confirm.request, 공무원 웹에는 confirm.status (waiting). 남은 시간이 없으면 보내지 않는다 (3.2). */
+    private void sendConfirm(Conn c, String sessionId, Confirm cf) {
+        long remaining = cf.expiresAt() - System.currentTimeMillis();
+        if (remaining <= 0) return;
+        if (c.role.equals("tablet")) {
+            var p = JSON.createObjectNode().put("confirmId", cf.id()).put("captionId", cf.captionId()).put("draftText", cf.draftText());
+            p.set("items", cf.items());
+            p.put("timeoutMs", remaining).put("expiresAt", cf.expiresAt());
+            send(c, "confirm.request", sessionId, p);
+        } else {
+            send(c, "confirm.status", sessionId, JSON.createObjectNode().put("confirmId", cf.id()).put("captionId", cf.captionId())
+                    .put("state", "waiting").put("itemCount", cf.items().size()).put("remainingMs", remaining));
+        }
+    }
+
+    /** confirm.pick (3.6): 모든 item 을 하나씩 골랐는지 확인하고 되묻기를 닫는다. */
+    private void confirmPick(Conn c, JsonNode msg, Long refSeq) {
+        if (!c.role.equals("tablet")) {
+            error(c, "FORBIDDEN", "태블릿만 되묻기에 답할 수 있어요.", false, refSeq);
+            return;
+        }
+        Session s = sessions.get(c.counter);
+        String sid = msg.path("sessionId").asText(null);
+        if (s == null || (sid != null && !sid.equals(s.id))) {
+            error(c, "SESSION_NOT_ACTIVE", "진행 중인 상담이 없어요.", false, refSeq);
+            return;
+        }
+        JsonNode p = msg.get("payload");
+        Confirm cf = s.confirm;
+        if (cf == null || !cf.id().equals(p.path("confirmId").asText()) || cf.result().isDone()) {
+            error(c, "CONFIRM_EXPIRED", "확인 시간이 지났어요.", false, refSeq);
+            return;
+        }
+        if (!p.path("noneMatched").isBoolean() || !p.path("picks").isArray()) {
+            error(c, "BAD_PICK", "confirmId, picks, noneMatched 가 필요해요.", false, refSeq);
+            return;
+        }
+        boolean none = p.get("noneMatched").asBoolean();
+        var picks = JSON.createArrayNode();
+        if (!none) {
+            Map<String, String> chosen = new HashMap<>();
+            for (JsonNode pk : p.get("picks")) chosen.put(pk.path("itemId").asText(), pk.path("candId").asText());
+            for (JsonNode item : cf.items()) {
+                String itemId = item.get("itemId").asText(), cand = chosen.remove(itemId);
+                JsonNode found = null;
+                for (JsonNode cd : item.path("candidates")) if (cd.path("candId").asText().equals(cand)) found = cd;
+                if (found == null) {
+                    error(c, "BAD_PICK", "고르지 않은 단어가 있어요: " + itemId, false, refSeq); // 창은 그대로, 다시 고르게 한다
+                    return;
+                }
+                picks.addObject().put("itemId", itemId).put("candId", cand).put("gloss", found.get("gloss").asText());
+            }
+            if (!chosen.isEmpty()) {
+                error(c, "BAD_PICK", "없는 단어예요: " + chosen.keySet(), false, refSeq);
+                return;
+            }
+        }
+        if (!cf.result().complete(new Pick(none ? "none_matched" : "confirmed", picks, System.currentTimeMillis())))
+            error(c, "CONFIRM_EXPIRED", "확인 시간이 지났어요.", false, refSeq); // 마감과 엇갈림
+    }
+
+    private static JsonNode item(JsonNode items, String itemId) {
+        for (JsonNode it : items) if (it.get("itemId").asText().equals(itemId)) return it;
+        return JSON.createObjectNode();
+    }
+
+    /** 고른 후보를 그 단어의 1순위로 올린 문장. */
+    private static Sentence withPicks(Sentence sentence, JsonNode items, JsonNode picks) {
+        List<Guess> words = new ArrayList<>(sentence.words());
+        for (JsonNode p : picks) {
+            int i = item(items, p.get("itemId").asText()).path("i").asInt(-1);
+            if (i < 0 || i >= words.size()) continue;
+            String gloss = p.get("gloss").asText();
+            Guess g = words.get(i);
+            List<WordModel.Candidate> top = new ArrayList<>();
+            top.add(g.top3().stream().filter(cd -> cd.gloss().equals(gloss)).findFirst().orElse(new WordModel.Candidate(-1, gloss, 0)));
+            g.top3().stream().filter(cd -> !cd.gloss().equals(gloss)).forEach(top::add);
+            words.set(i, new Guess(top, g.startMs(), g.endMs()));
+        }
+        return new Sentence(sentence.captionId(), sentence.turnId(), words);
+    }
+
+    /**
+     * 에이전트 무응답 때 실시간 기본 규칙 (10장): top3 에 아직 확인 안 한 고위험 단어가 있는 단어를 되묻는다.
+     * 후보는 top3 중 어휘에 있는 것 2~3개.
+     */
+    private static JsonNode localItems(Sentence sentence, Map<String, JsonNode> vocab, Set<String> confirmed) {
+        var items = JSON.createArrayNode();
+        for (int i = 0; i < sentence.words().size(); i++) {
+            List<WordModel.Candidate> top = sentence.words().get(i).top3();
+            JsonNode risky = top.stream().map(cd -> vocab.get(cd.gloss()))
+                    .filter(w -> w != null && w.hasNonNull("highRiskType") && !confirmed.contains(w.get("gloss").asText())).findFirst().orElse(null);
+            if (risky == null) continue;
+            var cands = JSON.createArrayNode();
+            for (WordModel.Candidate cd : top) {
+                JsonNode w = vocab.get(cd.gloss());
+                if (w == null) continue;
+                String candId = "c" + (cands.size() + 1);
+                cands.addObject().put("candId", candId).put("gloss", cd.gloss()).put("label", w.path("label").asText(cd.gloss()))
+                        .put("clipUrl", w.path("clipUrl").asText()).put("thumbUrl", w.path("thumbUrl").asText())
+                        .put("score", Math.round(cd.score() * 1000) / 1000.0);
+            }
+            if (cands.size() < 2) continue; // 고를 것이 하나뿐이면 물을 수 없다
+            var item = items.addObject().put("itemId", "w" + i).put("i", i).put("reason", "high_risk")
+                    .put("highRiskType", risky.get("highRiskType").asText());
+            item.set("candidates", cands);
+        }
+        return items;
+    }
+
+    /** Skill 어휘 gloss → 항목. 못 받으면 빈 맵 (고위험 단어 보존 검사 없이 문장을 만든다). */
+    private Map<String, JsonNode> vocab(String skillId) {
+        Map<String, JsonNode> out = new HashMap<>();
         try {
-            agent.vocab(skillId).path("vocab").forEach(v -> { if (v.hasNonNull("highRiskType")) out.add(v.get("gloss").asText()); });
+            agent.vocab(skillId).path("vocab").forEach(v -> out.put(v.get("gloss").asText(), v));
         } catch (RuntimeException e) {
             log.warn("vocab unavailable for {}: {}", skillId, e.toString());
         }
+        return out;
+    }
+
+    private static Set<String> highRisk(Map<String, JsonNode> vocab) {
+        Set<String> out = new HashSet<>();
+        vocab.forEach((g, v) -> { if (v.hasNonNull("highRiskType")) out.add(g); });
         return out;
     }
 
@@ -372,7 +594,7 @@ public class GatewayHandler extends TextWebSocketHandler {
 
     /** 4.10 test/translate: 세션 없이 문장 만들기만. */
     LlmClient.Draft testTranslate(String skillId, List<String> glosses) {
-        return translate(glosses, highRisk(skillId), null);
+        return translate(glosses, highRisk(vocab(skillId)), null);
     }
 
     /** 4.11 recognizer: 단어 모델이 빈 입력 하나를 추론할 수 있으면 up. */
@@ -387,11 +609,17 @@ public class GatewayHandler extends TextWebSocketHandler {
 
     /** caption.show 를 두 화면에 (명세서 3.4). text 는 delivered·fallback 에서만. */
     private void caption(String counter, Session s, Sentence sentence, String status, String text) {
+        caption(counter, s, sentence, status, text, null, null);
+    }
+
+    private void caption(String counter, Session s, Sentence sentence, String status, String text, String confirmId, JsonNode confirmed) {
         var p = JSON.createObjectNode().put("captionId", sentence.captionId()).put("turnId", sentence.turnId())
                 .put("direction", "deaf_to_officer").put("status", status);
         if (text != null) p.put("text", text);
         sentence.glosses().forEach(p.putArray("glosses")::add);
         p.put("speak", text != null);
+        if (confirmId != null) p.put("confirmId", confirmId);
+        if (confirmed != null) p.set("confirmed", confirmed);
         both(counter, "caption.show", s.id, p);
     }
 
@@ -508,6 +736,8 @@ public class GatewayHandler extends TextWebSocketHandler {
         }
         // 처리 중인 문장은 끝내고, 대기 중인 문장은 withheld 로 닫은 뒤 session.ended (7.9)
         s.ended = true;
+        Confirm open = s.confirm;
+        if (open != null) open.result().complete(new Pick("timeout", JSON.createArrayNode(), -1)); // 기다리지 않고 마감으로 닫는다
         s.worker.shutdown();
         try {
             // 문장 하나 최악: LLM 2s + verify + turns 3s
