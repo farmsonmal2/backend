@@ -1,0 +1,16 @@
+{
+ "nCorrect": 10,
+ "nWrong": 2,
+ "correctTop1Pct": {
+  "5": 0.551,
+  "25": 0.783,
+  "50": 0.935
+ },
+ "tauLowSuggest": 0.551,
+ "wrongTop1Pct": {
+  "50": 0.572,
+  "75": 0.63,
+  "95": 0.676
+ },
+ "tauMinSuggest": 0.572
+}

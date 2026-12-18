@@ -76,6 +76,8 @@ $('camStart').onclick = async () => {
     thread: $<HTMLSelectElement>('thread').value as 'auto',
     poseModel: $<HTMLSelectElement>('pose').value as 'lite',
     swapHandedness: $<HTMLInputElement>('swap').checked,
+    // 녹화 도구: 손이 잠깐 안 잡혀도 2fps로 떨어지지 않게 (학습 데이터에 500ms 구멍 방지)
+    fpsIdle: 30,
     onStats: (s) => {
       $('stats').textContent =
         `${s.thread}/${s.delegate} | emit ${s.emitFps.toFixed(1)}fps | detect ${s.detectMs.toFixed(1)}ms | ` +

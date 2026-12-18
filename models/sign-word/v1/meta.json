@@ -1,0 +1,16 @@
+{
+ "version": "v1",
+ "T": 48,
+ "F": 323,
+ "face40": 1,
+ "trainedAt": "2026-12-19T00:30:42+09:00",
+ "trainSigners": [
+  "P01",
+  "P02",
+  "P03"
+ ],
+ "testSigners": [],
+ "valTop1": 0.833,
+ "valTop3": 1.0,
+ "labelsSha256": "a110047c317baf6ebc2d42d9c4d5bb464854698a9b7c6466904d7dc29aa2eb4d"
+}

@@ -114,7 +114,7 @@ def main():
             tot += loss.item() * len(y)
         sched.step()
         v1, v3, _ = evaluate(model, val, rng)
-        if v1 > best:
+        if v1 >= best:
             best, best_state, bad = v1, {k: t.clone() for k, t in model.state_dict().items()}, 0
         else:
             bad += 1
