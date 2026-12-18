@@ -1,0 +1,48 @@
+{
+  "type": "confirm.request",
+  "v": 1,
+  "seq": 90,
+  "ts": 1765950160810,
+  "sessionId": "S-20261217-0007",
+  "payload": {
+    "confirmId": "CF-0007-002",
+    "captionId": "C-0007-008",
+    "draftText": "한 달에 30만원 받아요?",
+    "items": [
+      {
+        "itemId": "w0",
+        "i": 0,
+        "reason": "high_risk",
+        "highRiskType": "amount",
+        "candidates": [
+          {
+            "candId": "c1",
+            "gloss": "#30 만원",
+            "label": "30만원",
+            "clipUrl": "/media/clips/welfare-center/num-30.mp4",
+            "thumbUrl": "/media/thumbs/welfare-center/num-30.jpg",
+            "score": 0.8,
+            "clips": [
+              { "gloss": "#30", "kind": "number", "label": "30", "clipUrl": "/media/clips/welfare-center/num-30.mp4", "durationMs": 800 },
+              { "gloss": "만원", "kind": "word", "label": "만원", "clipUrl": "/media/clips/welfare-center/manwon.mp4", "durationMs": 900 }
+            ]
+          },
+          {
+            "candId": "c2",
+            "gloss": "#20 만원",
+            "label": "20만원",
+            "clipUrl": "/media/clips/welfare-center/num-20.mp4",
+            "thumbUrl": "/media/thumbs/welfare-center/num-20.jpg",
+            "score": 0.15,
+            "clips": [
+              { "gloss": "#20", "kind": "number", "label": "20", "clipUrl": "/media/clips/welfare-center/num-20.mp4", "durationMs": 800 },
+              { "gloss": "만원", "kind": "word", "label": "만원", "clipUrl": "/media/clips/welfare-center/manwon.mp4", "durationMs": 900 }
+            ]
+          }
+        ]
+      }
+    ],
+    "timeoutMs": 15000,
+    "expiresAt": 1765950175810
+  }
+}

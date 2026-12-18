@@ -312,6 +312,14 @@
           "type": "number",
           "minimum": 0,
           "maximum": 1
+        },
+        "clips": {
+          "description": "선택. 금액·날짜 값 후보(#30 만원)일 때 숫자·단위 수어 영상 조각. 있으면 태블릿은 sign.play 처럼 이어 재생하고, clipUrl·thumbUrl 은 첫 조각이다.",
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "$ref": "#/$defs/Clip"
+          }
         }
       },
       "required": [

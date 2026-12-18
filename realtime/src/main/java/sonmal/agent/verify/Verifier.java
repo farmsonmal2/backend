@@ -166,10 +166,28 @@ public final class Verifier {
                     .put("clipUrl", "/media/clips/" + skillId + "/" + v.get("clipFile").asText())
                     .put("thumbUrl", "/media/thumbs/" + skillId + "/" + v.get("thumbFile").asText());
         } else {
-            // shortcut: 값 단어(#30 만원)는 숫자 클립이 아직 없어 글자만 보여 준다. 숫자 클립(7.4 kind number)이 생기면 채운다.
-            c.put("label", gloss.replace("#", "").replace(" ", "")).put("clipUrl", "").put("thumbUrl", "");
+            // 값 단어(#30 만원)는 숫자·단위 수어 영상(한국수어사전)을 이어 재생한다. clipUrl·thumbUrl 은 첫 조각.
+            c.put("label", gloss.replace("#", "").replace(" ", ""));
+            ArrayNode clips = valueClips(gloss);
+            c.put("clipUrl", clips == null ? "" : clips.get(0).get("clipUrl").asText());
+            c.put("thumbUrl", clips == null ? "" : "/media/thumbs/" + skillId + "/" + vocab.get(clips.get(0).get("gloss").asText()).get("thumbFile").asText());
+            if (clips != null) c.set("clips", clips);
         }
         return c.put("score", Math.round(score * 1000) / 1000.0);
+    }
+
+    /** "#1 월 #15 일" → 조각마다 Clip. 조각 하나라도 vocab 에 없으면 null (그 후보는 글자만). */
+    private ArrayNode valueClips(String gloss) {
+        ArrayNode out = JSON.createArrayNode();
+        for (String part : gloss.split(" ")) {
+            JsonNode v = vocab.get(part);
+            if (v == null) return null;
+            out.addObject().put("gloss", part).put("kind", part.startsWith("#") ? "number" : "word")
+                    .put("label", v.get("label").asText())
+                    .put("clipUrl", "/media/clips/" + skillId + "/" + v.get("clipFile").asText())
+                    .put("durationMs", v.get("durationMs").asInt());
+        }
+        return out;
     }
 
     private static Guess top(JsonNode w, int k) {
