@@ -109,7 +109,20 @@ class SkillBuilderTest {
         assertFalse(r.at("/draft/glosses").toString().contains("대출"));
         assertEquals("[{\"type\":\"account\",\"gloss\":\"통장\"},{\"type\":\"benefit\",\"gloss\":\"장애인연금\"}]", r.at("/draft/highRisk").toString());
         assertEquals(4, r.get("evalCases").size());
+        assertEquals("[\"대출\"]", r.at("/draft/wanted/glosses").toString());
         assertEquals("BAD_REQUEST", assertThrows(AgentException.class, () -> builder.chat(json("{\"messages\":[{\"role\":\"system\",\"text\":\"x\"}]}"))).code());
+    }
+
+    @Test
+    void topicsWithoutClipsAreRememberedUntilSave() throws Exception {
+        JsonNode loan = json(DRAFT.replace("[{\"code\":\"open_account\"", "[{\"code\":\"loan\",\"label\":\"대출 상담\",\"triggerGlosses\":[\"대출\"]},{\"code\":\"open_account\""));
+        doReturn(json("{\"reply\":\"a\",\"options\":[],\"draft\":" + loan + "}")).when(llm).json(any(), any(), any(), anyInt());
+        JsonNode draft = builder.chat(json("{\"messages\":[{\"role\":\"user\",\"text\":\"대출\"}]}")).get("draft");
+        assertEquals("loan", draft.at("/wanted/intents/0/code").asText());
+        assertEquals(1, draft.at("/wanted/intents").size());
+        JsonNode saved = builder.create(draft);
+        assertTrue(saved.get("needs").toString().contains("대출"), saved.toString());
+        assertEquals(2, skills.content("bank-counter", "0.1.0").orElseThrow().get("intents").size(), "영상 없는 주제는 실제 Skill 에 안 들어간다");
     }
 
     @Test

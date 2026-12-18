@@ -157,6 +157,14 @@ class FeedbackTest {
     }
 
     @Test
+    void changeWithoutWordIsLeftForPeople() throws Exception {
+        llmSays("[{\"op\":\"risk.add\",\"type\":\"benefit\"}]");
+        JsonNode p = patchFor("그 단어도 매번 확인해 줘");
+        assertEquals("needs_input", p.get("status").asText());
+        assertTrue(p.at("/needs/0/reason").asText().contains("제안 원문"), p.toString());
+    }
+
+    @Test
     void failedEvalAndConflictBlockApproval() throws Exception {
         llmSays("[{\"op\":\"risk.add\",\"type\":\"benefit\",\"gloss\":\"신청\"}]");
         JsonNode ready = patchFor("신청도 확인해 줘");

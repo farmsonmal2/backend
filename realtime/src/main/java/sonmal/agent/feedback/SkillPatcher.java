@@ -129,7 +129,8 @@ public final class SkillPatcher {
     }
 
     private void needClip(String gloss) {
-        if (!gloss.isBlank()) need("clip_and_recording", gloss, "vocab에 없는 수어 단어라 클립과 학습 녹화가 필요");
+        if (gloss.isBlank()) need("admin", "", "어떤 단어인지 알아내지 못했어요. 제안 원문을 확인해 주세요"); // 조용히 버리지 않는다
+        else need("clip_and_recording", gloss, "vocab에 없는 수어 단어라 클립과 학습 녹화가 필요");
     }
 
     void need(String type, String gloss, String reason) {

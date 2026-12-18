@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -48,6 +49,7 @@ public class SkillBuilder {
             사용자 메시지(JSON)의 messages 는 지금까지의 대화, draft 는 지금 초안, vocabulary 는 영상이 있는 수어 단어다.
             - draft 를 대화에 맞게 고친 전체를 draft 로 돌려준다. 말하지 않은 칸은 그대로 둔다.
             - skillId 는 영문 소문자와 - 만 쓴다. 예: bank-counter
+            - draft.wanted 는 관리자가 원했지만 수어 영상이 없어 아직 못 넣은 단어와 주제다. 필요 없다고 하지 않았으면 glosses 와 intents 에 계속 넣는다.
             - glosses 는 창구에서 쓸 수어 단어다. vocabulary 에 있으면 그 글자 그대로 쓴다. 없는 단어도 꼭 필요하면 넣는다.
             - intents 는 상담 주제다. code 는 영문 소문자와 _, label 은 한국어, triggerGlosses 는 그 주제를 알리는 수어 단어다.
             - highRisk 는 틀리면 큰일 나서 매번 확인할 단어다. type 은 benefit(상품·급여·서비스 이름) 또는 account(계좌).
@@ -216,8 +218,12 @@ public class SkillBuilder {
         c.set("features", JSON.valueToTree(features));
 
         Set<String> glosses = new LinkedHashSet<>();
-        d.path("glosses").forEach(g -> glosses.add(g.asText()));
-        d.path("intents").forEach(i -> i.path("triggerGlosses").forEach(g -> glosses.add(g.asText())));
+        List<JsonNode> wishes = new ArrayList<>(); // 원하는 주제 전부 (지난번에 못 넣은 것 포함)
+        for (JsonNode from : List.of(d, d.path("wanted"))) {
+            from.path("glosses").forEach(g -> glosses.add(g.asText()));
+            from.path("intents").forEach(wishes::add);
+        }
+        wishes.forEach(i -> i.path("triggerGlosses").forEach(g -> glosses.add(g.asText())));
         d.path("highRisk").forEach(h -> glosses.add(h.path("gloss").asText()));
         for (String g : glosses) if (catalog.containsKey(g)) c.withArray("vocab").add(catalog.get(g).deepCopy());
 
@@ -226,7 +232,7 @@ public class SkillBuilder {
         for (String g : glosses) if (!catalog.containsKey(g)) p.apply(JSON.createObjectNode().put("op", "vocab.add").put("gloss", g));
         for (JsonNode v : c.get("vocab")) if (v.has("highRiskType")) p.highRiskCase(v.get("gloss").asText());
         for (JsonNode h : d.path("highRisk")) p.apply(JSON.createObjectNode().put("op", "risk.add").put("type", h.path("type").asText()).put("gloss", h.path("gloss").asText()));
-        for (JsonNode i : d.path("intents")) {
+        for (JsonNode i : wishes) {
             ObjectNode op = JSON.createObjectNode().put("op", "intent.add");
             op.putObject("intent").put("code", i.path("code").asText()).put("label", i.path("label").asText()).set("triggerGlosses", i.path("triggerGlosses"));
             p.apply(op);
@@ -247,6 +253,15 @@ public class SkillBuilder {
             p.content.at("/risk/types/" + type + "/glosses").forEach(g -> risk.addObject().put("type", type).put("gloss", g.asText()));
         for (JsonNode v : p.content.get("vocab")) // 빌려 온 단어가 원래 고위험이면 그대로 고위험
             if (v.has("highRiskType")) risk.addObject().put("type", v.get("highRiskType").asText()).put("gloss", v.get("gloss").asText());
+        // 영상이 없어 못 넣은 것. 화면이 초안을 그대로 돌려보내므로 다음 대화와 저장 때도 잊지 않는다
+        ObjectNode wanted = draft.putObject("wanted");
+        ArrayNode noClip = wanted.putArray("glosses"), noIntent = wanted.putArray("intents");
+        for (String g : glosses) if (!catalog.containsKey(g) && !g.isBlank()) noClip.add(g);
+        Set<String> done = new LinkedHashSet<>(p.content.get("intents").findValuesAsText("code"));
+        for (JsonNode i : wishes)
+            if (done.add(i.path("code").asText()))
+                noIntent.addObject().put("code", i.path("code").asText()).put("label", i.path("label").asText())
+                        .set("triggerGlosses", JSON.valueToTree(i.path("triggerGlosses").isArray() ? i.get("triggerGlosses") : List.of()));
         draft.set("features", p.content.get("features"));
         draft.put("confirmMode", p.content.at("/policy/confirm/mode").asText());
         return new Built(draft, p.content, p.needs);
