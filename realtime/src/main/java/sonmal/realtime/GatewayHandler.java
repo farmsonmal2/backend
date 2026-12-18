@@ -19,7 +19,13 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import org.slf4j.Logger;
@@ -34,8 +40,12 @@ import org.springframework.web.socket.handler.TextWebSocketHandler;
 import org.springframework.web.util.UriComponentsBuilder;
 import sonmal.agent.AgentException;
 import sonmal.agent.AgentService;
+import sonmal.agent.Masking;
 
-/** /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end, kp.frame → recog.state/recog.partial (명세서 2~3장), 에이전트 push 중계 (4.9). 문장·되묻기 이벤트는 아직 없다. */
+/**
+ * /ws: 토큰 인증, hello, peer.status, ping/pong, session.start/end,
+ * kp.frame → recog.state/recog.partial → 문장 끝 caption.show/retry.request (명세서 2~3장, 7.1~7.2). 되묻기 이벤트는 아직 없다.
+ */
 @Component
 public class GatewayHandler extends TextWebSocketHandler {
     private static final Logger log = LoggerFactory.getLogger(GatewayHandler.class);
@@ -56,8 +66,15 @@ public class GatewayHandler extends TextWebSocketHandler {
         final Segmenter seg = new Segmenter();
         String state = "idle"; // 마지막으로 보낸 recog.state
         final ArrayDeque<JsonNode> frames = new ArrayDeque<>(); // 진행 중 단어의 kp.frame payload
-        final List<List<WordModel.Candidate>> words = new ArrayList<>(); // 이번 문장 단어별 top3
+        final List<Guess> words = new ArrayList<>(); // 이번 문장 단어별 인식 결과
         String captionId, turnId; // 이번 문장, 첫 단어가 끝날 때 정한다
+        long t0 = -1; // 첫 프레임 captureTs (verify 의 startMs/endMs 기준)
+        // 문장 만들기·verify 는 이 스레드에서 차례로 (7.9). 프레임 처리는 기다리지 않는다.
+        final ExecutorService worker = Executors.newSingleThreadExecutor(Thread.ofVirtual().factory());
+        final AtomicInteger pending = new AtomicInteger(); // 처리 중·대기 중 문장 수
+        volatile boolean signing, handsInFrame, ended;
+        volatile String previous; // 마지막으로 전달한 문장 (LLM 말투 맞추기용)
+        volatile boolean agentWarned; // 에이전트 무응답 error 는 세션마다 한 번
 
         Session(String id, long startedAt) {
             this.id = id;
@@ -69,7 +86,14 @@ public class GatewayHandler extends TextWebSocketHandler {
 
     private record Ended(String counter, long endedAt) {}
 
+    record Guess(List<WordModel.Candidate> top3, long startMs, long endMs) {}
+
+    record Sentence(String captionId, String turnId, List<Guess> words) {
+        List<String> glosses() { return words.stream().map(w -> w.top3().get(0).gloss()).toList(); }
+    }
+
     private final AgentService agent;
+    private final LlmClient llm;
     private final Map<String, String> tokens = new HashMap<>(); // "role:counter" -> token
     private final Map<String, Conn> conns = new ConcurrentHashMap<>(); // "role:counter" -> 현재 연결
     private final Map<String, Session> sessions = new ConcurrentHashMap<>(); // counter -> 진행 중인 상담
@@ -80,9 +104,14 @@ public class GatewayHandler extends TextWebSocketHandler {
     private final WordModel model;
     private final Map<String, Set<Integer>> allowed = new ConcurrentHashMap<>(); // skillId -> 어휘의 modelIndex
 
-    GatewayHandler(AgentService agent, @Value("${sonmal.device-tokens}") String deviceTokens, @Value("${sonmal.model-dir}") String modelDir)
-            throws Exception {
+    private final java.time.Duration verifyLimit; // 4.5: 150ms
+    private static final ExecutorService VERIFY = Executors.newVirtualThreadPerTaskExecutor(); // 시간 제한을 걸려고 따로 돌린다
+
+    GatewayHandler(AgentService agent, LlmClient llm, @Value("${sonmal.device-tokens}") String deviceTokens,
+            @Value("${sonmal.model-dir}") String modelDir, @Value("${sonmal.verify-timeout-ms:150}") long verifyTimeoutMs) throws Exception {
         this.agent = agent;
+        this.llm = llm;
+        this.verifyLimit = java.time.Duration.ofMillis(verifyTimeoutMs);
         this.model = new WordModel(Path.of(modelDir));
         log.info("word model {} loaded from {} ({} labels)", model.version, modelDir, model.labels.size());
         for (String e : deviceTokens.split(",")) {
@@ -215,19 +244,150 @@ public class GatewayHandler extends TextWebSocketHandler {
         }
         JsonNode last = s.frames.peekLast();
         if (last != null && last.get("captureTs").asLong() >= f.ts()) return; // 늦게 온 프레임 (분할기도 버린다)
+        if (s.t0 < 0) s.t0 = f.ts();
         s.frames.add(msg.get("payload"));
         if (s.frames.size() > MAX_WORD_FRAMES) s.frames.poll();
         Segmenter.Step step = s.seg.push(f);
         if (step != null && step.word() != null) recognize(c, s, step.word());
         if (!s.seg.inWord()) s.frames.clear();
         if (step != null && step.sentence() != null && !s.words.isEmpty()) {
-            log.info("sentence {} in {}: {}", s.captionId, s.id, s.words.stream().map(w -> w.get(0).gloss()).toList());
-            recogState(c, s, "processing", f.handsVisible());
-            // shortcut: 문장 만들기(7.2) 전이라 단어만 비우고 바로 idle 로 돌린다. caption.show 를 보낸 뒤 idle 로 옮긴다.
+            var sentence = new Sentence(s.captionId, s.turnId, List.copyOf(s.words));
             s.words.clear();
             s.captionId = s.turnId = null;
+            log.info("sentence {} in {}: {}", sentence.captionId(), s.id, Masking.maskGlosses(sentence.glosses()));
+            String skillId = c.skill.get("skillId").asText();
+            s.pending.incrementAndGet();
+            // shortcut: 7.9 의 "대기열 최대 3문장, 넘치면 오래된 것부터 withheld" 는 아직 없다. 되묻기 대기열을 만들 때 같이 넣는다.
+            Runnable job = () -> {
+                try {
+                    finishSentence(c.counter, skillId, s, sentence);
+                } catch (RuntimeException e) {
+                    log.error("sentence {} failed in {}", sentence.captionId(), s.id, e);
+                    caption(c.counter, s, sentence, "withheld", null); // 회색 미리 보기만 남지 않게 닫는다
+                } finally {
+                    s.pending.decrementAndGet();
+                    refreshState(c.counter, s);
+                }
+            };
+            try {
+                s.worker.execute(job);
+            } catch (java.util.concurrent.RejectedExecutionException e) { // 상담 종료와 엇갈림
+                s.pending.decrementAndGet();
+                caption(c.counter, s, sentence, "withheld", null);
+            }
         }
-        recogState(c, s, s.seg.active() ? "signing" : "idle", f.handsVisible());
+        s.signing = s.seg.active();
+        s.handsInFrame = f.handsVisible();
+        refreshState(c.counter, s);
+    }
+
+    /**
+     * 문장 하나를 끝낸다 (명세서 7.2, 4.5, 4.7). LLM 초안 → verify → pass 면 caption.show + /internal/turns,
+     * retry 면 retry.request. 세션이 이미 끝났으면 withheld (7.9).
+     */
+    private void finishSentence(String counter, String skillId, Session s, Sentence sentence) {
+        if (s.ended) {
+            caption(counter, s, sentence, "withheld", null);
+            return;
+        }
+        List<String> glosses = sentence.glosses();
+        Map<String, String> risk = new HashMap<>();
+        try {
+            agent.vocab(skillId).path("vocab").forEach(v -> {
+                if (v.hasNonNull("highRiskType")) risk.put(v.get("gloss").asText(), v.get("highRiskType").asText());
+            });
+        } catch (RuntimeException e) {
+            log.warn("vocab unavailable for {}: {}", skillId, e.toString());
+        }
+        LlmClient.Draft draft = llm.glossToKorean(glosses, glosses.stream().filter(risk::containsKey).distinct().toList(), s.previous);
+
+        var req = JSON.createObjectNode().put("sessionId", s.id).put("captionId", sentence.captionId()).put("draftText", draft.text());
+        var words = req.putArray("words");
+        for (int i = 0; i < sentence.words().size(); i++) {
+            Guess g = sentence.words().get(i);
+            var w = words.addObject().put("i", i);
+            var top = w.putArray("top3");
+            g.top3().forEach(cand -> top.addObject().put("gloss", cand.gloss()).put("score", Math.round(cand.score() * 1000) / 1000.0));
+            w.put("startMs", g.startMs() - s.t0).put("endMs", g.endMs() - s.t0);
+        }
+        String decision;
+        JsonNode v;
+        try {
+            v = CompletableFuture.supplyAsync(() -> agent.verify(req), VERIFY).get(verifyLimit.toMillis(), TimeUnit.MILLISECONDS);
+            decision = v.path("decision").asText();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            caption(counter, s, sentence, "withheld", null);
+            return;
+        } catch (ExecutionException | TimeoutException e) {
+            // 4.5 를 150ms 안에 못 받음: 실시간 기본 규칙. 고위험 단어가 top3 에 있으면 되묻기, 아니면 통과.
+            log.warn("verify unavailable for {}: {}", sentence.captionId(), e.toString());
+            if (!s.agentWarned) {
+                s.agentWarned = true;
+                Conn o = conns.get("officer:" + counter);
+                if (o != null) error(o, "AGENT_UNAVAILABLE", "에이전트가 응답하지 않아 기본 규칙으로 확인해요.", true, null);
+            }
+            v = null;
+            decision = sentence.words().stream().anyMatch(g -> g.top3().stream().anyMatch(cand -> risk.containsKey(cand.gloss())))
+                    ? "confirm" : "pass";
+        }
+        switch (decision) {
+            case "pass" -> {
+                String status = draft.fallback() ? "fallback" : "delivered";
+                caption(counter, s, sentence, status, draft.text());
+                if (!draft.fallback()) s.previous = draft.text();
+                turn(s, sentence, status, draft.text());
+            }
+            case "retry" -> {
+                var p = JSON.createObjectNode().put("captionId", sentence.captionId()).put("reason", "RECOGNITION_LOW")
+                        .put("message", v != null && v.hasNonNull("retryMessage") ? v.get("retryMessage").asText() : "수어를 알아보지 못했어요. 다시 한 번 해 주세요.");
+                both(counter, "retry.request", s.id, p);
+            }
+            // shortcut: 되묻기(confirm.request/pick/closed, 4.6)를 붙이기 전이라 확인 없이 내보내지 않고 withheld 로 끝낸다. 되묻기 단계에서 바꾼다.
+            case "confirm" -> caption(counter, s, sentence, "withheld", null);
+            default -> {
+                log.error("verify returned unknown decision {} for {}", decision, sentence.captionId());
+                caption(counter, s, sentence, "withheld", null);
+            }
+        }
+    }
+
+
+    /** caption.show 를 두 화면에 (명세서 3.4). text 는 delivered·fallback 에서만. */
+    private void caption(String counter, Session s, Sentence sentence, String status, String text) {
+        var p = JSON.createObjectNode().put("captionId", sentence.captionId()).put("turnId", sentence.turnId())
+                .put("direction", "deaf_to_officer").put("status", status);
+        if (text != null) p.put("text", text);
+        sentence.glosses().forEach(p.putArray("glosses")::add);
+        p.put("speak", text != null);
+        both(counter, "caption.show", s.id, p);
+    }
+
+    /** 전달된 농인 문장을 업무 에이전트에 (4.7). 개인정보를 가린 뒤 보낸다 (7.6). 실패해도 화면은 이미 나갔으므로 로그만. */
+    private void turn(Session s, Sentence sentence, String status, String text) {
+        List<String> glosses = Masking.maskGlosses(sentence.glosses());
+        // 대체 자막은 "#010 #1234" 처럼 숫자 gloss 가 띄어 있어 정규식에 안 걸린다: 이어 붙여 가린 gloss 로 다시 만든다
+        String masked = status.equals("fallback") ? LlmClient.fallback(glosses).text() : Masking.mask(text);
+        var body = JSON.createObjectNode().put("sessionId", s.id).put("turnId", sentence.turnId()).put("speaker", "deaf")
+                .put("text", masked).put("status", status);
+        glosses.forEach(body.putArray("glosses")::add);
+        try {
+            agent.turn(body);
+        } catch (RuntimeException e) {
+            log.warn("turn {} not delivered: {}", sentence.turnId(), e.toString());
+        }
+    }
+
+    /** recog.state: 수어 중 > 문장 처리 중 > 대기. 바뀔 때만 공무원 웹에 보낸다 (명세서 3.4). */
+    private void refreshState(String counter, Session s) {
+        // 계산·비교·전송을 한 번에: 프레임 스레드와 문장 스레드가 엇갈려 화면 상태가 굳지 않게
+        synchronized (s) {
+            String state = s.signing ? "signing" : s.pending.get() > 0 ? "processing" : "idle";
+            if (state.equals(s.state)) return;
+            s.state = state;
+            Conn o = conns.get("officer:" + counter);
+            if (o != null) send(o, "recog.state", s.id, JSON.createObjectNode().put("state", state).put("handsInFrame", s.handsInFrame));
+        }
     }
 
     // shortcut: 한 단어가 30fps 로 20초를 넘으면 앞쪽 프레임을 버린다. 실제로 그렇게 긴 단어가 나오면 분할기 기준을 다시 본다.
@@ -254,10 +414,10 @@ public class GatewayHandler extends TextWebSocketHandler {
             s.captionId = "C-%s-%03d".formatted(no, turn);
             s.turnId = "T-%s-%03d".formatted(no, turn);
         }
-        s.words.add(top3);
+        s.words.add(new Guess(top3, w.startMs(), w.endMs()));
         var p = JSON.createObjectNode().put("captionId", s.captionId);
         var glosses = p.putArray("glosses");
-        s.words.forEach(top -> glosses.add(top.get(0).gloss()));
+        s.words.forEach(g -> glosses.add(g.top3().get(0).gloss()));
         send(c, "recog.partial", s.id, p);
     }
 
@@ -282,13 +442,6 @@ public class GatewayHandler extends TextWebSocketHandler {
             return Set.copyOf(out);
         });
         return ids == null ? Set.of() : ids;
-    }
-
-    /** 상태가 바뀔 때만 공무원 웹에 보낸다 (명세서 3.4). 프레임마다 손이 보였다 안 보였다 해도 쏟아지지 않는다. */
-    private void recogState(Conn c, Session s, String state, boolean handsInFrame) {
-        if (state.equals(s.state)) return;
-        s.state = state;
-        send(c, "recog.state", s.id, JSON.createObjectNode().put("state", state).put("handsInFrame", handsInFrame));
     }
 
     /** 명세서 6.1 의 길이를 확인하고 구간 분할에 필요한 값만 꺼낸다. 형식이 틀리면 null. */
@@ -320,6 +473,15 @@ public class GatewayHandler extends TextWebSocketHandler {
         if (s == null || (sid != null && !sid.equals(s.id)) || !sessions.remove(c.counter, s)) {
             error(c, "SESSION_NOT_ACTIVE", "진행 중인 상담이 없어요.", false, refSeq);
             return;
+        }
+        // 처리 중인 문장은 끝내고, 대기 중인 문장은 withheld 로 닫은 뒤 session.ended (7.9)
+        s.ended = true;
+        s.worker.shutdown();
+        try {
+            // 문장 하나 최악: LLM 2s + verify + turns 3s
+            if (!s.worker.awaitTermination(7, TimeUnit.SECONDS)) log.warn("sentences still running at end of {}", s.id);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
         }
         long endedAt = System.currentTimeMillis();
         ended.values().removeIf(e -> endedAt - e.endedAt > ENDED_KEEP_MS);
@@ -409,14 +571,17 @@ public class GatewayHandler extends TextWebSocketHandler {
     }
 
     private void send(Conn c, String type, String sessionId, ObjectNode payload) {
-        var m = JSON.createObjectNode().put("type", type).put("v", 1).put("seq", c.seq.incrementAndGet())
-                .put("ts", System.currentTimeMillis());
-        if (sessionId != null) m.put("sessionId", sessionId);
-        m.set("payload", payload);
-        try {
-            c.ws.sendMessage(new TextMessage(m.toString()));
-        } catch (IOException | RuntimeException e) {
-            log.warn("send {} to {}:{} failed: {}", type, c.role, c.counter, e.toString());
+        // 한 연결에 프레임 스레드와 문장 스레드가 같이 보낸다: seq 발급과 전송을 묶어야 받는 쪽 순서가 seq 와 같다 (2.1)
+        synchronized (c) {
+            var m = JSON.createObjectNode().put("type", type).put("v", 1).put("seq", c.seq.incrementAndGet())
+                    .put("ts", System.currentTimeMillis());
+            if (sessionId != null) m.put("sessionId", sessionId);
+            m.set("payload", payload);
+            try {
+                c.ws.sendMessage(new TextMessage(m.toString()));
+            } catch (IOException | RuntimeException e) {
+                log.warn("send {} to {}:{} failed: {}", type, c.role, c.counter, e.toString());
+            }
         }
     }
 }

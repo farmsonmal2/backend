@@ -4,6 +4,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doCallRealMethod;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
@@ -21,8 +23,11 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
@@ -48,9 +53,21 @@ class GatewayTest {
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         var tokens = new StringBuilder();
-        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-404", "HP-001"})
+        for (String c : new String[] {"CC-003", "CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109", "CC-404", "HP-001"})
             tokens.append("officer:").append(c).append(":tok-o,tablet:").append(c).append(":tok-t,");
         r.add("sonmal.device-tokens", tokens::toString);
+        r.add("sonmal.llm-url", () -> "http://localhost:" + llm.port());
+        r.add("sonmal.verify-timeout-ms", () -> "1000"); // 느린 PC 에서 기본 규칙으로 새지 않게. 무응답 테스트는 이보다 길게 늦춘다
+    }
+
+    static final MockLlm llm = startLlm();
+
+    static MockLlm startLlm() {
+        try {
+            return new MockLlm();
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     @MockitoSpyBean AgentService agent; // 실제 에이전트. 실패 시험에서만 한 번 예외를 낸다
@@ -60,7 +77,7 @@ class GatewayTest {
     /** 테스트끼리 세션이 겹치지 않게 창구를 더 만든다. CC-003 은 skills/counters.csv, CC-404 는 없는 창구. */
     @BeforeEach
     void counters() {
-        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104"})
+        for (String c : new String[] {"CC-101", "CC-102", "CC-103", "CC-104", "CC-105", "CC-106", "CC-107", "CC-108", "CC-109"})
             db.sql("INSERT INTO counter (counter_id, name, skill_id) VALUES (?, ?, 'welfare-center') ON CONFLICT DO NOTHING").params(c, "테스트 창구 " + c).update();
     }
 
@@ -432,5 +449,121 @@ class GatewayTest {
         assertEquals("FORBIDDEN", t.until("error").at("/payload/code").asText());
         o.ws.close();
         t.ws.close();
+    }
+
+    @AfterEach
+    void resetLlm() { llm.fails = false; }
+
+    /** verify(4.5) 답을 정해 둔다. 어휘도 v0 에 맞춘다. */
+    void verifyAnswers(String json) throws IOException {
+        useModelV0Vocab();
+        doReturn(JSON.readTree(json)).when(agent).verify(any());
+    }
+
+    /** 상담을 열고 한 단어짜리 문장을 수어한다 (움직임 20프레임 → 손 내림 1.3초). 반환: [공무원, 태블릿, sessionId] */
+    Object[] signOneWordSentence(String counter) throws Exception {
+        var o = officer(counter);
+        var t = tablet(counter);
+        t.until("hello");
+        o.send("session.start", null, "{\"deviceType\":\"monitor_web\"}");
+        String sid = o.until("session.started").get("sessionId").asText();
+        long ts = 1000;
+        for (int i = 0; i < 20; i++, ts += 33) o.send("kp.frame", sid, kp(ts, true, 0.3 + i * 0.01, false));
+        for (int i = 0; i < 40; i++, ts += 33) o.send("kp.frame", sid, kp(ts, false, 0, false));
+        return new Object[] {o, t, sid};
+    }
+
+    void end(Client o, Client t, String sid) throws Exception {
+        o.send("session.end", sid, "{\"reason\":\"done\"}");
+        o.until("session.ended");
+        o.ws.close();
+        t.ws.close();
+    }
+
+    @Test
+    void sentenceIsDeliveredToBothScreensAndSentToAgent() throws Exception {
+        verifyAnswers("{\"decision\":\"pass\",\"rule\":4}");
+        var r = signOneWordSentence("CC-105");
+        Client o = (Client) r[0], t = (Client) r[1];
+        String sid = (String) r[2];
+        String gloss = o.until("recog.partial").at("/payload/glosses/0").asText();
+
+        JsonNode cap = o.until("caption.show");
+        assertEquals("delivered", cap.at("/payload/status").asText());
+        assertEquals(gloss + "요.", cap.at("/payload/text").asText());
+        assertEquals(gloss, cap.at("/payload/glosses/0").asText());
+        assertTrue(cap.at("/payload/speak").asBoolean());
+        assertEquals("deaf_to_officer", cap.at("/payload/direction").asText());
+        assertEquals(cap.at("/payload/captionId").asText().replace("C-", "T-"), cap.at("/payload/turnId").asText());
+        assertTrue(keys(example("caption.show.delivered").get("payload")).containsAll(keys(cap.get("payload"))));
+        while (!o.until("recog.state").at("/payload/state").asText().equals("idle")) {} // 문장을 끝내면 idle 로 돌아온다
+        assertEquals(cap.get("payload"), t.until("caption.show").get("payload"));
+
+        var vreqs = ArgumentCaptor.forClass(JsonNode.class);
+        Mockito.verify(agent, atLeastOnce()).verify(vreqs.capture());
+        JsonNode vreq = vreqs.getValue();
+        assertEquals(gloss + "요.", vreq.get("draftText").asText());
+        assertEquals(gloss, vreq.at("/words/0/top3/0/gloss").asText());
+        assertTrue(vreq.at("/words/0/startMs").asLong() >= 0);
+        end(o, t, sid);
+        var turns = ArgumentCaptor.forClass(JsonNode.class);
+        Mockito.verify(agent, atLeastOnce()).turn(turns.capture());
+        assertTrue(turns.getAllValues().stream().anyMatch(b -> b.path("speaker").asText().equals("deaf")
+                && b.path("status").asText().equals("delivered") && b.path("sessionId").asText().equals(sid)), turns.getAllValues().toString());
+    }
+
+    @Test
+    void llmFailureGivesFallbackCaption() throws Exception {
+        verifyAnswers("{\"decision\":\"pass\",\"rule\":4}");
+        llm.fails = true;
+        var r = signOneWordSentence("CC-106");
+        Client o = (Client) r[0];
+        String gloss = o.until("recog.partial").at("/payload/glosses/0").asText();
+        JsonNode cap = o.until("caption.show");
+        assertEquals("fallback", cap.at("/payload/status").asText());
+        assertEquals(gloss, cap.at("/payload/text").asText());
+        end(o, (Client) r[1], (String) r[2]);
+    }
+
+    @Test
+    void retryDecisionAsksAgainWithoutCaption() throws Exception {
+        verifyAnswers("{\"decision\":\"retry\",\"rule\":1,\"retryMessage\":\"수어를 알아보지 못했어요. 다시 한 번 해 주세요.\"}");
+        var r = signOneWordSentence("CC-107");
+        Client o = (Client) r[0], t = (Client) r[1];
+        JsonNode retry = o.until("retry.request");
+        assertEquals(keys(example("retry.request").get("payload")), keys(retry.get("payload")));
+        assertEquals("RECOGNITION_LOW", retry.at("/payload/reason").asText());
+        assertEquals(retry.get("payload"), t.until("retry.request").get("payload"));
+        o.send("ping", null, "{}");
+        for (JsonNode n; !(n = o.next()).get("type").asText().equals("pong"); ) assertFalse(n.get("type").asText().equals("caption.show"));
+        end(o, t, (String) r[2]);
+    }
+
+    @Test
+    void confirmIsWithheldUntilConfirmFlowExists() throws Exception {
+        verifyAnswers("{\"decision\":\"confirm\",\"rule\":2,\"confirmId\":\"CF-TEST-001\",\"timeoutMs\":15000,\"items\":[]}");
+        var r = signOneWordSentence("CC-108");
+        Client o = (Client) r[0];
+        JsonNode cap = o.until("caption.show");
+        assertEquals("withheld", cap.at("/payload/status").asText());
+        assertFalse(cap.get("payload").has("text"));
+        assertFalse(cap.at("/payload/speak").asBoolean());
+        end(o, (Client) r[1], (String) r[2]);
+    }
+
+    @Test
+    void slowVerifyFallsBackToLocalRuleAndWarnsOnce() throws Exception {
+        useModelV0Vocab();
+        doAnswer(inv -> {
+            Thread.sleep(1500);
+            return inv.callRealMethod();
+        }).when(agent).verify(any());
+        var r = signOneWordSentence("CC-109");
+        Client o = (Client) r[0];
+        JsonNode err = o.until("error");
+        assertEquals("AGENT_UNAVAILABLE", err.at("/payload/code").asText());
+        // v0 어휘 top3 에는 항상 고위험 단어(장애인연금·장애수당)가 있어 기본 규칙은 되묻기 → 지금은 withheld
+        assertEquals("withheld", o.until("caption.show").at("/payload/status").asText());
+        end(o, (Client) r[1], (String) r[2]);
     }
 }
